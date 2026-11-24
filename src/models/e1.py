@@ -9,13 +9,22 @@ Residual convention: residual = actual - expected (target_kwh - expected_kwh).
 
 from __future__ import annotations
 
+import datetime
 import json
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import joblib
 import numpy as np
 import pandas as pd
 import pvlib
+from sklearn.ensemble import HistGradientBoostingRegressor
+from sklearn.linear_model import Ridge
+from sklearn.metrics import mean_absolute_error, root_mean_squared_error
+from sklearn.model_selection import TimeSeriesSplit
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
 
 DEFAULT_WEATHER_DIR = Path("data/raw/weather")
 DEFAULT_HOURLY_PATH = Path("data/processed/hourly.parquet")
@@ -203,3 +212,330 @@ def compute_nasa_coverage(
             "retrospective and must NOT be used as advance forecast inputs."
         ),
     }
+
+
+E1_FEATURE_COLUMNS: list[str] = [
+    "ALLSKY_SFC_SW_DWN",
+    "T2M",
+    "clearsky_ghi",
+    "solar_elevation_deg",
+    "hour_sin",
+    "hour_cos",
+    "doy_sin",
+    "doy_cos",
+]
+
+
+def build_e1_features(
+    df_h: pd.DataFrame,
+    df_nasa: pd.DataFrame,
+    shift_hours: int = 0,
+    lat: float = SITE_LATITUDE,
+    lon: float = SITE_LONGITUDE,
+    alt: float = SITE_ALTITUDE,
+) -> pd.DataFrame:
+    """Build feature matrix for E1 Expected-Output Model.
+
+    Inputs ONLY:
+    - NASA ALLSKY_SFC_SW_DWN and T2M of the target hour
+    - clear-sky GHI estimate (pvlib at interval midpoint)
+    - solar elevation (interval midpoint)
+    - hour sin/cos and day-of-year sin/cos
+    STRICTLY NO production lags and NO HRRR forecast weather.
+
+    Args:
+        df_h: Hourly DataFrame with interval_start_utc and target_kwh.
+        df_nasa: Loaded NASA POWER DataFrame.
+        shift_hours: Alignment shift (default 0).
+        lat: Latitude.
+        lon: Longitude.
+        alt: Altitude.
+
+    Returns:
+        DataFrame with joined weather, astronomical features, and target_kwh.
+    """
+    shifted = df_nasa.copy()
+    shifted["join_time"] = shifted["nasa_time_utc"] - pd.Timedelta(hours=shift_hours)
+
+    merged = pd.merge(
+        df_h,
+        shifted[["join_time", "ALLSKY_SFC_SW_DWN", "T2M"]],
+        left_on="interval_start_utc",
+        right_on="join_time",
+        how="inner",
+    )
+
+    # Compute clear-sky GHI and solar elevation at midpoint
+    loc = pvlib.location.Location(lat, lon, altitude=alt)
+    dt_index = pd.DatetimeIndex(merged["interval_start_utc"])
+    midpoints = dt_index + pd.Timedelta(minutes=30)
+    cs = loc.get_clearsky(midpoints)
+    merged["clearsky_ghi"] = cs["ghi"].values
+
+    sol = pvlib.solarposition.get_solarposition(midpoints, lat, lon)
+    merged["solar_elevation_deg"] = sol["elevation"].values
+
+    hours = dt_index.hour + dt_index.minute / 60.0
+    doy = dt_index.dayofyear
+    merged["hour_sin"] = np.sin(2 * np.pi * hours / 24.0)
+    merged["hour_cos"] = np.cos(2 * np.pi * hours / 24.0)
+    merged["doy_sin"] = np.sin(2 * np.pi * doy / 365.25)
+    merged["doy_cos"] = np.cos(2 * np.pi * doy / 365.25)
+
+    # Assert no forbidden production lags
+    forbidden = [
+        c for c in merged.columns
+        if "_lag" in c.lower() or "hrrr" in c.lower() or "prev_day" in c.lower()
+    ]
+    if forbidden:
+        raise ValueError(f"Forbidden feature columns detected in E1 matrix: {forbidden}")
+
+    return merged
+
+
+@dataclass
+class E1ModelBundle:
+    """Standalone container for the trained E1 expected-output model and metadata."""
+
+    model: Any
+    feature_names: list[str] = field(default_factory=lambda: list(E1_FEATURE_COLUMNS))
+    shift_hours: int = 0
+    mode: str = "E1"
+    target_name: str = "target_kwh"
+    capacity_limit_kw: float = PLANT_CAPACITY_KW
+    fitted_at_utc: str = field(
+        default_factory=lambda: datetime.datetime.now(datetime.UTC).isoformat()
+    )
+    selected_candidate_name: str = "HGB_lr0.05_iter100_leaves31"
+    validation_daylight_mae: float = 0.0
+    validation_daylight_rmse: float = 0.0
+
+    def predict(self, df: pd.DataFrame | np.ndarray) -> np.ndarray:
+        """Predict expected solar AC generation (kWh), bounded to [0.0, capacity_limit_kw]."""
+        if isinstance(df, pd.DataFrame):
+            X = df[self.feature_names].values
+            if "solar_elevation_deg" in df.columns:
+                night_mask = (df["solar_elevation_deg"] <= 0).values
+            else:
+                night_mask = np.zeros(len(df), dtype=bool)
+        else:
+            X = np.asarray(df)
+            night_mask = np.zeros(len(X), dtype=bool)
+
+        raw_pred = self.model.predict(X)
+        bounded = np.clip(raw_pred, 0.0, self.capacity_limit_kw)
+        bounded[night_mask] = 0.0
+        return bounded
+
+
+def get_e1_candidate_models() -> dict[str, Any]:
+    """Define the fixed 10-candidate tuning budget chosen a priori before evaluation."""
+    return {
+        "Ridge_alpha_0.1": Pipeline([
+            ("scaler", StandardScaler()),
+            ("reg", Ridge(alpha=0.1, fit_intercept=True)),
+        ]),
+        "Ridge_alpha_1.0": Pipeline([
+            ("scaler", StandardScaler()),
+            ("reg", Ridge(alpha=1.0, fit_intercept=True)),
+        ]),
+        "Ridge_alpha_10.0": Pipeline([
+            ("scaler", StandardScaler()),
+            ("reg", Ridge(alpha=10.0, fit_intercept=True)),
+        ]),
+        "Ridge_alpha_100.0": Pipeline([
+            ("scaler", StandardScaler()),
+            ("reg", Ridge(alpha=100.0, fit_intercept=True)),
+        ]),
+        "HGB_lr0.05_iter100_leaves31": HistGradientBoostingRegressor(
+            learning_rate=0.05,
+            max_iter=100,
+            max_leaf_nodes=31,
+            min_samples_leaf=100,
+            random_state=42,
+        ),
+        "HGB_lr0.05_iter200_leaves31": HistGradientBoostingRegressor(
+            learning_rate=0.05,
+            max_iter=200,
+            max_leaf_nodes=31,
+            min_samples_leaf=100,
+            random_state=42,
+        ),
+        "HGB_lr0.05_iter200_leaves63": HistGradientBoostingRegressor(
+            learning_rate=0.05,
+            max_iter=200,
+            max_leaf_nodes=63,
+            min_samples_leaf=100,
+            random_state=42,
+        ),
+        "HGB_lr0.10_iter100_leaves31": HistGradientBoostingRegressor(
+            learning_rate=0.10,
+            max_iter=100,
+            max_leaf_nodes=31,
+            min_samples_leaf=100,
+            random_state=42,
+        ),
+        "HGB_lr0.10_iter200_leaves31": HistGradientBoostingRegressor(
+            learning_rate=0.10,
+            max_iter=200,
+            max_leaf_nodes=31,
+            min_samples_leaf=100,
+            random_state=42,
+        ),
+        "HGB_lr0.10_iter200_leaves63": HistGradientBoostingRegressor(
+            learning_rate=0.10,
+            max_iter=200,
+            max_leaf_nodes=63,
+            min_samples_leaf=100,
+            random_state=42,
+        ),
+    }
+
+
+def tune_e1_models(
+    dev_daylight_df: pd.DataFrame,
+    candidates: dict[str, Any] | None = None,
+    n_splits: int = 3,
+) -> tuple[str, dict[str, Any], pd.DataFrame]:
+    """Evaluate candidate models via expanding-window cross-validation on Train/Dev daylight data.
+
+    Args:
+        dev_daylight_df: DataFrame of daylight hours on Train/Dev partition with
+            features and target.
+        candidates: Candidate dictionary (defaults to get_e1_candidate_models()).
+        n_splits: Number of expanding window folds (default 3).
+
+    Returns:
+        (best_name, cv_summary_dict, oof_predictions_df_for_winner)
+    """
+    if candidates is None:
+        candidates = get_e1_candidate_models()
+
+    tscv = TimeSeriesSplit(n_splits=n_splits)
+    X = dev_daylight_df[E1_FEATURE_COLUMNS].values
+    y = dev_daylight_df["target_kwh"].values
+
+    cv_summary: dict[str, Any] = {}
+    oof_predictions: dict[str, list[pd.DataFrame]] = {name: [] for name in candidates}
+
+    for name, model_spec in candidates.items():
+        fold_maes: list[float] = []
+        fold_rmses: list[float] = []
+
+        for fold_idx, (train_idx, val_idx) in enumerate(tscv.split(X), start=1):
+            X_tr, y_tr = X[train_idx], y[train_idx]
+            X_va, y_va = X[val_idx], y[val_idx]
+
+            # Clone estimator
+            if isinstance(model_spec, Pipeline):
+                alpha_val = model_spec.named_steps["reg"].alpha
+                m = Pipeline([
+                    ("scaler", StandardScaler()),
+                    ("reg", Ridge(alpha=alpha_val, fit_intercept=True)),
+                ])
+            else:
+                m = HistGradientBoostingRegressor(**model_spec.get_params())
+
+            m.fit(X_tr, y_tr)
+            preds = np.clip(m.predict(X_va), 0.0, PLANT_CAPACITY_KW)
+
+            mae = float(mean_absolute_error(y_va, preds))
+            rmse = float(root_mean_squared_error(y_va, preds))
+            fold_maes.append(mae)
+            fold_rmses.append(rmse)
+
+            val_slice = dev_daylight_df.iloc[val_idx].copy()
+            val_slice["expected_kwh"] = preds
+            val_slice["residual_kwh"] = val_slice["target_kwh"] - val_slice["expected_kwh"]
+            val_slice["fold"] = fold_idx
+            val_slice["candidate"] = name
+            oof_predictions[name].append(val_slice)
+
+        mean_mae = float(np.mean(fold_maes))
+        mean_rmse = float(np.mean(fold_rmses))
+        cv_summary[name] = {
+            "daylight_mae_kwh": mean_mae,
+            "daylight_rmse_kwh": mean_rmse,
+            "capacity_normalized_mae": mean_mae / PLANT_CAPACITY_KW,
+            "fold_maes": fold_maes,
+            "fold_rmses": fold_rmses,
+        }
+
+    best_name = min(cv_summary.keys(), key=lambda k: cv_summary[k]["daylight_mae_kwh"])
+    winner_oof_df = pd.concat(oof_predictions[best_name], ignore_index=True)
+    return best_name, cv_summary, winner_oof_df
+
+
+def train_e1_bundle(
+    dev_daylight_df: pd.DataFrame,
+    best_candidate_name: str,
+    candidates: dict[str, Any] | None = None,
+    validation_metrics: dict[str, Any] | None = None,
+) -> E1ModelBundle:
+    """Fit selected winning candidate on the full Train/Dev partition and return ModelBundle.
+
+    Args:
+        dev_daylight_df: DataFrame of daylight hours on Train/Dev partition with
+            features and target.
+        best_candidate_name: Name of selected candidate.
+        candidates: Candidate dictionary.
+        validation_metrics: Validation metrics summary.
+
+    Returns:
+        E1ModelBundle instance.
+    """
+    if candidates is None:
+        candidates = get_e1_candidate_models()
+
+    spec = candidates[best_candidate_name]
+    if isinstance(spec, Pipeline):
+        alpha_val = spec.named_steps["reg"].alpha
+        final_model = Pipeline([
+            ("scaler", StandardScaler()),
+            ("reg", Ridge(alpha=alpha_val, fit_intercept=True)),
+        ])
+    else:
+        final_model = HistGradientBoostingRegressor(**spec.get_params())
+
+    X = dev_daylight_df[E1_FEATURE_COLUMNS].values
+    y = dev_daylight_df["target_kwh"].values
+    final_model.fit(X, y)
+
+    mae_val = (
+        validation_metrics.get(best_candidate_name, {}).get("daylight_mae_kwh", 0.0)
+        if validation_metrics
+        else 0.0
+    )
+    rmse_val = (
+        validation_metrics.get(best_candidate_name, {}).get("daylight_rmse_kwh", 0.0)
+        if validation_metrics
+        else 0.0
+    )
+
+    return E1ModelBundle(
+        model=final_model,
+        feature_names=list(E1_FEATURE_COLUMNS),
+        selected_candidate_name=best_candidate_name,
+        validation_daylight_mae=mae_val,
+        validation_daylight_rmse=rmse_val,
+    )
+
+
+def save_e1_bundle(
+    bundle: E1ModelBundle,
+    path: Path | str = DEFAULT_BUNDLE_PATH,
+) -> None:
+    """Save E1 model bundle to disk."""
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    joblib.dump(bundle, p)
+
+
+def load_e1_bundle(
+    path: Path | str = DEFAULT_BUNDLE_PATH,
+) -> E1ModelBundle:
+    """Load E1 model bundle from disk."""
+    p = Path(path)
+    if not p.is_file():
+        raise FileNotFoundError(f"E1 bundle not found at {p}")
+    return joblib.load(p)
