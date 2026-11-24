@@ -256,6 +256,11 @@ Tracks operational data infrastructure, Feast feature store materialization, and
   - **Params**: `consecutive_hours_threshold` (`2`), `bins` (`clear,mixed,overcast,no_weather`), `random_seed` (`42`).
   - **Metrics**: `injected_zero_detection_rate_pct` (`95.0`), `injected_badval_detection_rate_pct` (`90.0`), `injected_drop30_detection_rate_pct` (`60.0`), `isolated_single_hour_compliance_pct` (`100.0`), `unmodified_fa_per_1000h` (`0.43`), `natural_sz_detection_rate_pct` (`13.95`), `natural_sz_median_delay_h` (`3.0`).
   - **Artifacts**: `deviation.yaml`, `alert_event_schema.json`, `deviation_summary.json`.
+- **Run 3: `e1_expected_output` (Retrospective Benchmark Mode E1)**:
+  - **Tags**: `mode` (`E1`), `is_forecast` (`false`), `e1_bundle_sha256`, `e1_config_sha256`, `git_commit`, `git_dirty`.
+  - **Params**: `model_type` (`solarcast-e1`), `model_role` (`retrospective_expected_output_benchmark`), `weather_source` (`NASA_POWER_hourly_observed`), `shift_hours` (`0`), `production_lags` (`none`).
+  - **Metrics**: `validation_daylight_mae_kwh` (`55.18`), `test_primary_daylight_mae_kwh` (`54.86`), `test_all_daylight_mae_kwh` (`56.00`), `injected_bad_value_det_pct` (`100.0`), `injected_zero_output_det_pct` (`80.0`), `injected_30pct_drop_det_pct` (`0.0`), `natural_suspect_zero_det_pct` (`60.47`), `natural_suspect_zero_delay_h` (`2.0`), `unmodified_false_alerts_per_1000h` (`3.69`).
+  - **Artifacts**: `e1_tuning_summary.json`, `e1_evaluation.json`, `e1_deviation_summary.json`, `configs/e1.yaml`. Full report in `docs/e1_expected_output.md`.
 
 ### 4.3 Model Registry, Cryptographic Lineage & Resolver
 The MLflow Model Registry (`solarcast-f1`) is configured on the local file store and will migrate cleanly to the shared server:

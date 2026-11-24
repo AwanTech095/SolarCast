@@ -1,0 +1,185 @@
+# SolarCast E1 Weather-Adjusted Expected-Output Benchmark
+
+## 1. Executive Summary and Purpose
+
+**SolarCast Mode E1** provides a retrospective, weather-adjusted expected-output baseline for PV Site 2107 (893 kW DC capacity). While **Mode F1** delivers operational day-ahead and next-hour forecasts using numerical weather prediction (HRRR) and high-frequency inverter telemetry lags, **Mode E1** answers a fundamentally different engineering question:
+
+> *"Given the actual observed solar irradiance and ambient temperature that occurred during this target hour, how much AC energy (kWh) should the plant have produced under nominal operating conditions?"*
+
+### Critical Architectural Boundary: Retrospective Framing
+- **E1 is strictly retrospective and delayed**: It uses post-hoc observational weather data from the NASA POWER satellite-derived meteorological archive.
+- **E1 is NOT a forecast**: It cannot run ahead of the target hour. In production, NASA POWER hourly products update with a 2 to 7-day latency.
+- **Residual Convention**: Residuals are calculated as:
+  $$\text{Residual} = \text{Actual} - \text{Expected} = y - \hat{y}_{E1}$$
+  - $\text{Residual} < 0$: Underproduction (potential equipment fault, inverter trip, or soiling).
+  - $\text{Residual} > 0$: Overproduction (or sensor anomaly / unmodeled reflection).
+
+---
+
+## 2. Data Source, Coverage, and Time-Alignment Verification
+
+### 2.1 NASA POWER Meteorological Archive
+The meteorological inputs comprise hourly satellite and reanalysis observations from NASA POWER (Prediction Of Worldwide Energy Resources) covering 2017-01-01 through 2023-11-09:
+- `ALLSKY_SFC_SW_DWN`: All-sky surface shortwave downward irradiance ($\text{W/m}^2$).
+- `T2M`: Temperature at 2 meters above ground ($^\circ\text{C}$).
+
+**Data Availability & Latency Assumption**: In an operational setting, historical publication and release timestamps for individual hourly records are not archived by NASA. We explicitly assume a retrospective analysis mode where E1 is evaluated only after satellite reprocessing is completed.
+
+### 2.2 Coverage and Missing Data Handling
+- **Raw Record Audit**: 60,096 hourly records from 2017 to 2023. Missing fill values (`-999.0`) were checked and replaced with `NaN`. Zero fill values were present in the site JSON files.
+- **Evaluation Window Coverage (2018-07-12 to 2023-11-09)**:
+  - Total hourly intervals: 46,728 hours.
+  - NASA weather coverage: 46,728 / 46,728 hours (**100.00% complete**, 0 missing hours).
+
+### 2.3 Time-Shift Alignment Analysis
+Because data providers define hourly timestamps variously as interval start, interval midpoint, or interval end, time-alignment was rigorously audited on training data only (Train/Dev daylight hours, $N=18,603$) across shifts of $-2$ to $+2$ hours:
+
+| Hour Shift | Correlation with Clear-Sky GHI | Correlation with Plant Target (kWh) | Alignment Decision |
+| :--- | :---: | :---: | :--- |
+| **$-2$ Hours** | 0.6079 | 0.5079 | Severe lead mismatch |
+| **$-1$ Hour**  | 0.8361 | 0.7487 | Substantial lead mismatch |
+| **$0$ Hours**  | **0.9399** | **0.8714** | **Optimal Alignment (Peak Correlation)** |
+| **$+1$ Hour**  | 0.8531 | 0.8066 | Substantial lag mismatch |
+| **$+2$ Hours** | 0.6335 | 0.6038 | Severe lag mismatch |
+
+**Conclusion**: Correlation peaks decisively at **shift 0**, establishing that NASA POWER hourly timestamps `YYYYMMDDHH` correspond directly to the interval start in UTC (`interval_start_utc`).
+
+---
+
+## 3. Feature Matrix and Model Tuning
+
+### 3.1 Feature Specification
+To ensure E1 functions purely as a physical weather-to-power benchmark without autoregressive leakage:
+- **Included Features**: `ALLSKY_SFC_SW_DWN`, `T2M`, `clearsky_ghi` (pvlib Ineichen clear-sky model at interval midpoint), `solar_elevation_deg`, `hour_sin`, `hour_cos`, `doy_sin`, `doy_cos`.
+- **Strictly Excluded Features**: **Zero plant production lags** (`power_kw_lag_*`, `rolling_mean_*`), zero HRRR forecast features. The feature pipeline enforces an automated assertion blocking any forbidden lag or forecast column.
+
+### 3.2 Fixed Tuning Budget (10 Candidates)
+In accordance with course rules, a fixed budget of 10 candidate architectures (4 Ridge, 6 HistGradientBoosting) was declared and logged before cross-validation. Evaluation used 3-fold expanding-window cross-validation on the 80% Train/Dev partition ($N=18,603$ daylight hours):
+
+| Rank | Candidate Architecture | Parameters | Daylight MAE (kWh) | Capacity-Norm MAE | Daylight RMSE (kWh) |
+| :---: | :--- | :--- | :---: | :---: | :---: |
+| **1** | **HistGradientBoosting** | `lr=0.05, max_iter=100, leaves=31` | **55.18** | **6.18%** | **77.37** |
+| 2 | HistGradientBoosting | `lr=0.05, max_iter=200, leaves=31` | 56.08 | 6.28% | 78.80 |
+| 3 | HistGradientBoosting | `lr=0.10, max_iter=100, leaves=31` | 56.27 | 6.30% | 79.05 |
+| 4 | HistGradientBoosting | `lr=0.05, max_iter=200, leaves=63` | 56.38 | 6.31% | 79.36 |
+| 5 | HistGradientBoosting | `lr=0.10, max_iter=200, leaves=63` | 57.29 | 6.41% | 80.55 |
+| 6 | HistGradientBoosting | `lr=0.10, max_iter=200, leaves=31` | 57.35 | 6.42% | 80.44 |
+| 7 | Ridge Regression | `alpha=0.1` | 63.02 | 7.06% | 84.73 |
+| 8 | Ridge Regression | `alpha=1.0` | 63.06 | 7.06% | 84.76 |
+| 9 | Ridge Regression | `alpha=10.0` | 63.48 | 7.11% | 85.06 |
+| 10 | Ridge Regression | `alpha=100.0` | 65.94 | 7.38% | 87.28 |
+
+**Winner**: `HGB_lr0.05_iter100_leaves31` achieved the lowest daylight MAE (55.18 kWh) and was fitted on the entire Train/Dev daylight partition to create `models/solarcast_e1_bundle.joblib`.
+
+---
+
+## 4. Stratified Deviation Calibration (Validation Data Only)
+
+Out-of-fold validation residuals ($N=13,950$ daylight hours across folds 1, 2, and 3) were stratified by observed irradiance terciles to account for heteroskedasticity. All edges and percentiles were computed on validation data and frozen into `configs/e1.yaml` **before** opening the test partition:
+
+- **Tercile 1 Cutoff ($T_1$)**: $258.97\text{ W/m}^2$
+- **Tercile 2 Cutoff ($T_2$)**: $589.05\text{ W/m}^2$
+
+### Calibrated Deviation Bounds Table
+
+| Irradiance Tercile | Irradiance Range ($\text{W/m}^2$) | Sample Count ($N$) | Mean Residual (kWh) | Std Residual (kWh) | Bound Low ($P_1$, kWh) | Bound High ($P_{99}$, kWh) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Low Irradiance** | $[0.0, 258.97)$ | 4,650 | $-2.15$ | 47.79 | **$-135.84$** | **$+163.03$** |
+| **Medium Irradiance** | $[258.97, 589.05]$ | 4,650 | $+9.99$ | 91.81 | **$-272.60$** | **$+232.14$** |
+| **High Irradiance** | $(589.05, \infty)$ | 4,650 | $+19.59$ | 82.78 | **$-254.42$** | **$+190.92$** |
+
+### Operational Alert Rule
+- **Alert Trigger**: Triggered when residual ($y - \hat{y}_{E1}$) falls outside calibrated bounds for **$\ge 2$ consecutive valid daylight hours in the same direction**.
+- **Suppression and Reset Conditions**:
+  - Night hours ($\text{solar\_elevation\_deg} \le 0$).
+  - Missing actuals or missing NASA weather.
+  - Non-`VALID` plant quality flag.
+  - Residual returning within normal bounds.
+  - Direction flip (e.g., negative to positive).
+
+---
+
+## 5. Held-Out Test Evaluation (Secondary Retrospective Analysis)
+
+E1 was evaluated **strictly once** on the held-out test partition (2022-10-17 01:00:00 to 2023-11-09 23:00:00 UTC, $N=9,273$ total hours, $N=4,601$ daylight hours).
+
+### 5.1 Test Performance Metrics
+
+| Evaluation Subset | Sample Count ($N$) | Daylight MAE (kWh) | Capacity-Norm MAE | Daylight RMSE (kWh) | Mean Residual (kWh) |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Primary Daylight (Weather Avail)** | 4,387 | **54.86** | **6.14%** | **74.79** | $+15.22$ |
+| **All Daylight Hours** | 4,601 | **56.00** | **6.27%** | **76.26** | $+15.29$ |
+| **All Hours (Day + Night)** | 9,273 | **27.85** | $3.12\%$ | **53.72** | $+7.58$ |
+
+*Generalization Check*: Train/Dev validation daylight MAE was 55.18 kWh; test primary daylight MAE was 54.86 kWh. The generalization gap is virtually zero ($-0.32$ kWh), indicating robust out-of-sample stability.
+
+### 5.2 Performance by Irradiance Bin and Month (Test Partition)
+
+```
+Irradiance Bin Breakdown:
+- Low Irradiance (< 258.97 W/m2)   : N=1,681, MAE=31.91 kWh (3.57%), RMSE=51.98 kWh, Mean Res= +6.69 kWh
+- Medium Irradiance [258.97, 589.05]: N=1,583, MAE=70.49 kWh (7.89%), RMSE=90.26 kWh, Mean Res=+22.18 kWh
+- High Irradiance (> 589.05 W/m2)  : N=1,337, MAE=69.13 kWh (7.74%), RMSE=83.48 kWh, Mean Res=+17.95 kWh
+
+Monthly Daylight MAE Breakdown:
+- 2022-10: 155 hrs, MAE = 47.48 kWh (5.32%)    - 2023-05: 420 hrs, MAE = 48.76 kWh (5.46%)
+- 2022-11: 297 hrs, MAE = 59.07 kWh (6.61%)    - 2023-06: 437 hrs, MAE = 54.81 kWh (6.14%)
+- 2022-12: 294 hrs, MAE = 54.86 kWh (6.14%)    - 2023-07: 447 hrs, MAE = 65.44 kWh (7.33%)
+- 2023-01: 294 hrs, MAE = 46.16 kWh (5.17%)    - 2023-08: 421 hrs, MAE = 63.87 kWh (7.15%)
+- 2023-02: 302 hrs, MAE = 53.90 kWh (6.04%)    - 2023-09: 365 hrs, MAE = 54.29 kWh (6.08%)
+- 2023-03: 339 hrs, MAE = 74.70 kWh (8.36%)    - 2023-10: 345 hrs, MAE = 42.60 kWh (4.77%)
+- 2023-04: 395 hrs, MAE = 53.44 kWh (5.98%)    - 2023-11:  90 hrs, MAE = 58.34 kWh (6.53%)
+```
+
+---
+
+## 6. Comparison with F1 Champion and Operational Caveat
+
+The table below contrasts E1 with the F1 Champion (HistGradientBoosting Set B) and the Champion Baseline (Clear-Sky Scaled 15m Persistence) on the **exact same hours**:
+
+| Metric | E1 Expected-Output Baseline | F1 HGB Set B (Advance Forecast) | Baseline Persistence | Operational Context |
+| :--- | :---: | :---: | :---: | :--- |
+| **Model Type** | Retrospective Benchmark | Operational Advance Forecast | Operational Benchmark | E1 is delayed; F1 runs advance |
+| **Weather Input** | NASA POWER Observed ($t$) | NOAA HRRR Forecast ($t-1$) | None (Clear-Sky Index) | E1 sees ground truth atmosphere |
+| **Plant Telemetry Lags** | **None (Zero Lags)** | **15m Lag (`power_kw_lag_0m`)** | **15m Lag (`power_kw_lag_0m`)** | Telemetry persistence |
+| **Primary Daylight MAE** | 54.86 kWh (6.14%) | **32.69 kWh (3.66%)** | 43.48 kWh (4.87%) | Evaluated on 4,387 identical hours |
+| **All Daylight MAE** | 56.00 kWh (6.27%) | **33.48 kWh (3.75%)** | 44.24 kWh (4.95%) | Evaluated on 4,601 identical hours |
+| **All Hours MAE** | 27.85 kWh | **16.67 kWh** | 22.01 kWh | Evaluated on 9,273 identical hours |
+
+### Crucial Scientific Caveat: Why Does F1 Have Lower MAE Than E1?
+In meteorological modeling, observed weather models typically outperform forecast models. Here, however, **F1 achieves substantially lower daylight MAE (32.69 kWh vs 54.86 kWh)**. 
+
+The physical reason is **plant telemetry autoregression**:
+1. F1 utilizes high-frequency inverter telemetry from 15 minutes prior to the target hour (`power_kw_lag_0m`, feature importance $+144.1\text{ kWh}$). This persistence feature directly captures the physical operating state of the plant (inverter availability, panel soiling, tracker orientation, micro-scale cloud shadow).
+2. E1 uses **zero plant production history**. It models purely the theoretical weather-to-power transfer function from satellite observations. Satellite grid resolution (~0.5° latitude/longitude) cannot resolve localized ground cloud dynamics with the precision of a physical plant inverter.
+3. Therefore, **E1 and F1 must never be ranked as competing forecasters**. E1 is an expected-output baseline (what the plant *should* produce), while F1 is an operational dispatch forecast.
+
+---
+
+## 7. Deviation Detection Benchmark: E1 vs F1
+
+Both detectors were evaluated under identical synthetic injection scenarios (seed 42, 20 episodes each, $\ge 12\text{h}$ separation) and natural historical outage episodes:
+
+| Benchmark Scenario | E1 Expected-Output Detector | F1 Forecast Deviation Detector | Winner & Failure Mode Rationale |
+| :--- | :---: | :---: | :--- |
+| **Injected Bad Value (1,500 kWh for 2h)** | **100.0%** (delay 1.0h) | 90.0% (delay 1.0h) | **E1 Wins**: 1,500 kWh drastically violates E1 bounds across all irradiance bins. |
+| **Natural `SUSPECT_ZERO` Outages (43 episodes)** | **60.47%** (delay 2.0h) | 13.95% (delay 3.0h) | **E1 Wins Decisively**: F1 suffers from *persistence bias* (when plant drops to 0, `lag_0m` collapses the forecast to 0, hiding the fault). E1 sees bright sun and alerts reliably. |
+| **Injected Zero Output (3h)** | 80.0% (delay 1.0h) | **95.0%** (delay 1.0h) | **F1 Wins**: F1 has tighter bounds in lower-sun conditions, flagging 0 output slightly faster. |
+| **Injected 30% Power Drop (4h)** | 0.0% (delay 0.0h) | **60.0%** (delay 1.5h) | **F1 Wins**: E1 bounds in medium sun are wide ($-272.6\text{ kWh}$). A 30% drop (~120–150 kWh) falls inside normal weather variability. |
+| **Isolated Single-Hour Drop (1h)** | **100.0% compliance** (0 alerts) | **100.0% compliance** (0 alerts) | **Tied**: Both detectors strictly enforce the 2-hour persistence rule without transient false alarms. |
+| **Unmodified Test False Alert Rate** | 3.69 per 1,000h (17 alerts) | **0.43 per 1,000h** (2 alerts) | **F1 Wins**: Satellite GHI occasionally disagrees with localized ground conditions, causing benign residual spikes. |
+
+### Summary of Failure Modes
+1. **Partial Underproduction Blindness (E1 Weakness)**: Because satellite irradiance has wider intrinsic variance without plant telemetry, E1 cannot reliably detect subtle partial deratings ($\le 30\%$).
+2. **Persistence Lag Contamination (F1 Weakness)**: F1's advance forecast is blind to sustained plant shut-downs because its inverter telemetry lag drops to zero and predicts zero generation, masking equipment failures.
+3. **Complementary Engineering Role**: In an enterprise MLOps architecture, **F1** should be used for grid scheduling and immediate 1-hour ahead ramping, while **E1** should run post-hoc in data warehousing to audit sustained plant equipment outages (`SUSPECT_ZERO`).
+
+---
+
+## 8. Provenance and Cryptographic Lineage
+
+- **MLflow Tracking**: Experiment `solarcast`, Run Name `e1_expected_output` (`Run ID: 6fea764103da41fea47216462954721e`).
+- **Git Commit**: `9d1e062` (tracked on branch `m1/e1`).
+- **Feature Schema Version**: `1.1.0` (`configs/feature_schema.json`).
+- **Model Bundle**: `models/solarcast_e1_bundle.joblib` (SHA-256 logged in MLflow run tags).
+- **Calibrated Config**: `configs/e1.yaml` (SHA-256 logged in MLflow run tags).
