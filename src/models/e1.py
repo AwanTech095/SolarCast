@@ -19,6 +19,7 @@ import joblib
 import numpy as np
 import pandas as pd
 import pvlib
+import yaml
 from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.linear_model import Ridge
 from sklearn.metrics import mean_absolute_error, root_mean_squared_error
@@ -539,3 +540,304 @@ def load_e1_bundle(
     if not p.is_file():
         raise FileNotFoundError(f"E1 bundle not found at {p}")
     return joblib.load(p)
+
+
+DEFAULT_RESIDUALS_PATH = Path("data/processed/e1_validation_residuals.parquet")
+
+
+def assign_e1_irradiance_bin(
+    sw_dwn: float,
+    t1: float = 258.97,
+    t2: float = 589.05,
+) -> str:
+    """Assign NASA ALLSKY_SFC_SW_DWN (W/m2) to an irradiance tercile bin.
+
+    Args:
+        sw_dwn: Surface downwelling solar irradiance in W/m2.
+        t1: First tercile cutoff (default 258.97 W/m2).
+        t2: Second tercile cutoff (default 589.05 W/m2).
+
+    Returns:
+        One of 'low_irradiance', 'medium_irradiance', or 'high_irradiance'.
+    """
+    if pd.isna(sw_dwn) or sw_dwn < t1:
+        return "low_irradiance"
+    elif sw_dwn <= t2:
+        return "medium_irradiance"
+    else:
+        return "high_irradiance"
+
+
+def calibrate_e1_bounds(
+    residuals_df: pd.DataFrame | str | Path | None = None,
+    out_path: Path | str | None = DEFAULT_E1_CONFIG,
+) -> dict[str, Any]:
+    """Calibrate P1/P99 deviation bounds on validation out-of-fold residuals.
+
+    Stratifies by observed NASA ALLSKY_SFC_SW_DWN terciles and freezes edges.
+    Rule: Alert after >= 2 consecutive valid daylight hours outside bounds in same direction.
+    Suppressed/reset by night, missing target/expected, or quality_flag != 'VALID'.
+
+    Args:
+        residuals_df: DataFrame of out-of-fold validation residuals, or path to parquet.
+        out_path: Path to save the frozen configs/e1.yaml file.
+
+    Returns:
+        Dictionary conforming to configs/e1.yaml.
+    """
+    if residuals_df is None or isinstance(residuals_df, str | Path):
+        p = Path(residuals_df) if residuals_df is not None else DEFAULT_RESIDUALS_PATH
+        df = pd.read_parquet(p)
+    else:
+        df = residuals_df.copy()
+
+    # Calculate terciles
+    t1 = float(np.percentile(df["ALLSKY_SFC_SW_DWN"], 100.0 / 3.0))
+    t2 = float(np.percentile(df["ALLSKY_SFC_SW_DWN"], 200.0 / 3.0))
+    t1_round = round(t1, 2)
+    t2_round = round(t2, 2)
+
+    df["irradiance_bin"] = [
+        assign_e1_irradiance_bin(x, t1_round, t2_round) for x in df["ALLSKY_SFC_SW_DWN"]
+    ]
+
+    bounds_dict = {}
+    bin_specs = [
+        ("low_irradiance", 0.0, t1_round),
+        ("medium_irradiance", t1_round, t2_round),
+        ("high_irradiance", t2_round, None),
+    ]
+
+    for bin_name, min_val, max_val in bin_specs:
+        sub = df[df["irradiance_bin"] == bin_name]
+        p1 = float(np.percentile(sub["residual_kwh"], 1.0))
+        p99 = float(np.percentile(sub["residual_kwh"], 99.0))
+        mean_res = float(sub["residual_kwh"].mean())
+        std_res = float(sub["residual_kwh"].std())
+
+        bounds_dict[bin_name] = {
+            "irradiance_min_wm2": min_val,
+            "irradiance_max_wm2": max_val,
+            "bound_low": round(p1, 2),
+            "bound_high": round(p99, 2),
+            "sample_count": len(sub),
+            "mean_residual_kwh": round(mean_res, 2),
+            "std_residual_kwh": round(std_res, 2),
+        }
+
+    start_utc = df["interval_start_utc"].min()
+    end_utc = df["interval_start_utc"].max()
+
+    config_data: dict[str, Any] = {
+        "schema_version": "1.0.0",
+        "model_type": "solarcast-e1",
+        "benchmark_description": (
+            "Weather-adjusted expected-output benchmark using NASA POWER observed weather "
+            "(retrospective, delayed, not a forecast)"
+        ),
+        "calibrated_at_utc": datetime.datetime.now(datetime.UTC).isoformat(),
+        "calibration_window": {
+            "start_utc": str(start_utc),
+            "end_utc": str(end_utc),
+            "total_daylight_validation_samples": len(df),
+        },
+        "rule_parameters": {
+            "consecutive_hours_threshold": 2,
+            "evaluation_cadence": "hourly",
+            "suppression_conditions": [
+                "night (solar_elevation_deg <= 0)",
+                "missing target (target_kwh is NaN)",
+                "missing expected_kwh (or missing NASA weather)",
+                "quality_flag != 'VALID'",
+            ],
+            "reset_conditions": [
+                "night",
+                "missing or suppressed hour",
+                "residual within calibrated bounds",
+                "direction flip",
+            ],
+        },
+        "stratification_decision": {
+            "primary_stratification": "observed_irradiance_terciles",
+            "variable": "ALLSKY_SFC_SW_DWN",
+            "tercile_edges": {
+                "tercile_1_wm2": t1_round,
+                "tercile_2_wm2": t2_round,
+            },
+            "justification": (
+                f"Tercile stratification on NASA POWER ALLSKY_SFC_SW_DWN provides "
+                f"{len(df) // 3:,} samples per bin (>200 threshold). Low irradiance "
+                f"(<{t1_round} W/m2) has narrower residual spread than medium and high."
+            ),
+        },
+        "bounds": bounds_dict,
+    }
+
+    if out_path is not None:
+        p_out = Path(out_path)
+        p_out.parent.mkdir(parents=True, exist_ok=True)
+        with open(p_out, "w", encoding="utf-8") as f:
+            yaml.dump(config_data, f, sort_keys=False, default_flow_style=False)
+
+    return config_data
+
+
+def load_e1_config(config_path: Path | str = DEFAULT_E1_CONFIG) -> dict[str, Any]:
+    """Load calibrated E1 bounds configuration."""
+    p = Path(config_path)
+    if not p.is_file():
+        raise FileNotFoundError(f"E1 config file not found at {p}")
+    with open(p, encoding="utf-8") as f:
+        return yaml.safe_load(f)
+
+
+def detect_e1_deviations(
+    frame: pd.DataFrame,
+    deviation_config: dict[str, Any] | None = None,
+    site_id: str | int = "2107",
+    model_name: str = "solarcast-e1",
+    model_version: str = "1.0.0",
+) -> list[dict[str, Any]]:
+    """Detect production deviations using calibrated E1 expected-output bounds.
+
+    Alert rule:
+    - Flags after >= 2 consecutive hourly intervals outside bounds in the same direction.
+    - Night (solar_elevation_deg <= 0), missing actual/expected, or quality_flag != 'VALID' resets.
+    - One alert event covers a whole episode.
+    - Detection delay = hours between first anomalous hour and alert hour (the 2nd hour).
+    - Residual sign: residual = actual - expected (target_kwh - expected_kwh).
+
+    Args:
+        frame: DataFrame containing timestamps, actuals, expected values, flags, and irradiance.
+        deviation_config: Calibrated bounds dictionary (loads configs/e1.yaml if None).
+        site_id: Site identifier string or integer.
+        model_name: Model name string.
+        model_version: Model version string.
+
+    Returns:
+        List of alert event records.
+    """
+    if deviation_config is None:
+        deviation_config = load_e1_config()
+
+    bounds = deviation_config["bounds"]
+    schema_ver = deviation_config.get("schema_version", "1.0.0")
+    t1 = float(deviation_config["stratification_decision"]["tercile_edges"]["tercile_1_wm2"])
+    t2 = float(deviation_config["stratification_decision"]["tercile_edges"]["tercile_2_wm2"])
+
+    df = frame.copy()
+    time_col = "timestamp" if "timestamp" in df.columns else "interval_start_utc"
+    actual_col = "actual" if "actual" in df.columns else "target_kwh"
+    expected_col = "expected" if "expected" in df.columns else "expected_kwh"
+
+    df[time_col] = pd.to_datetime(df[time_col], utc=True)
+    df = df.sort_values(time_col).reset_index(drop=True)
+
+    alert_events: list[dict[str, Any]] = []
+
+    consecutive_count = 0
+    active_direction: str | None = None
+    episode_hours: list[dict[str, Any]] = []
+    alert_triggered = False
+    event_counter = 1
+
+    def close_active_episode() -> None:
+        nonlocal consecutive_count, active_direction, episode_hours, alert_triggered, event_counter
+        if alert_triggered and len(episode_hours) >= 2:
+            start_ts = episode_hours[0]["timestamp"]
+            end_ts = episode_hours[-1]["timestamp"]
+            residuals = [h["residual"] for h in episode_hours]
+            mean_res = float(np.mean(residuals))
+            b_name = episode_hours[0]["bin"]
+            b_low = bounds[b_name]["bound_low"]
+            b_high = bounds[b_name]["bound_high"]
+
+            trigger_ts = episode_hours[1]["timestamp"]
+            delay_h = (trigger_ts - start_ts).total_seconds() / 3600.0
+
+            dir_str = "underproduction" if active_direction == "negative" else "overproduction"
+            reason = (
+                f"{len(episode_hours)} consecutive hours of {dir_str} in '{b_name}' "
+                f"bin (mean residual: {mean_res:.1f} kWh, bounds: [{b_low}, {b_high}] kWh, "
+                f"detection delay: {delay_h:.1f}h)"
+            )
+
+            event = {
+                "schema_version": schema_ver,
+                "event_id": f"E1-DEV-{start_ts.strftime('%Y%m%d%H%M')}-{event_counter:03d}",
+                "site_id": str(site_id),
+                "alert_type": "residual_deviation",
+                "model_name": model_name,
+                "model_version": model_version,
+                "window_start_utc": start_ts.isoformat(),
+                "window_end_utc": end_ts.isoformat(),
+                "direction": active_direction,
+                "irradiance_bin": b_name,
+                "consecutive_hours": len(episode_hours),
+                "mean_residual_kwh": round(mean_res, 2),
+                "bound_low": b_low,
+                "bound_high": b_high,
+                "detection_delay_hours": delay_h,
+                "reason": reason,
+                "created_at_utc": datetime.datetime.now(datetime.UTC).isoformat(),
+            }
+            alert_events.append(event)
+            event_counter += 1
+
+        consecutive_count = 0
+        active_direction = None
+        episode_hours = []
+        alert_triggered = False
+
+    for _, row in df.iterrows():
+        ts = row[time_col]
+        actual = row.get(actual_col, np.nan)
+        expected = row.get(expected_col, np.nan)
+        is_day = bool(row.get("is_daylight", True))
+        elev = float(row.get("solar_elevation_deg", 10.0))
+        q_flag = str(row.get("quality_flag", "VALID"))
+
+        # Check suppression conditions:
+        is_suppressed = (
+            (not is_day)
+            or (elev <= 0)
+            or (pd.isna(actual))
+            or (pd.isna(expected))
+            or (q_flag != "VALID")
+        )
+
+        if is_suppressed:
+            close_active_episode()
+            continue
+
+        res = float(actual - expected)
+        sw_val = float(row.get("ALLSKY_SFC_SW_DWN", 0.0))
+        irr_bin = assign_e1_irradiance_bin(sw_val, t1, t2)
+
+        b_low = bounds[irr_bin]["bound_low"]
+        b_high = bounds[irr_bin]["bound_high"]
+
+        # Check breach: residual = actual - expected
+        if res < b_low:
+            curr_dir = "negative"
+        elif res > b_high:
+            curr_dir = "positive"
+        else:
+            curr_dir = None
+
+        if curr_dir is None:
+            close_active_episode()
+        elif curr_dir == active_direction:
+            consecutive_count += 1
+            episode_hours.append({"timestamp": ts, "residual": res, "bin": irr_bin})
+            if consecutive_count >= 2:
+                alert_triggered = True
+        else:
+            close_active_episode()
+            active_direction = curr_dir
+            consecutive_count = 1
+            episode_hours = [{"timestamp": ts, "residual": res, "bin": irr_bin}]
+            alert_triggered = False
+
+    close_active_episode()
+    return alert_events

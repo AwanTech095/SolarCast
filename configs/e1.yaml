@@ -1,0 +1,56 @@
+schema_version: 1.0.0
+model_type: solarcast-e1
+benchmark_description: Weather-adjusted expected-output benchmark using NASA POWER
+  observed weather (retrospective, delayed, not a forecast)
+calibrated_at_utc: '2026-11-24T16:35:51.871991+00:00'
+calibration_window:
+  start_utc: '2019-07-31 21:00:00+00:00'
+  end_utc: '2022-10-17 00:00:00+00:00'
+  total_daylight_validation_samples: 13950
+rule_parameters:
+  consecutive_hours_threshold: 2
+  evaluation_cadence: hourly
+  suppression_conditions:
+  - night (solar_elevation_deg <= 0)
+  - missing target (target_kwh is NaN)
+  - missing expected_kwh (or missing NASA weather)
+  - quality_flag != 'VALID'
+  reset_conditions:
+  - night
+  - missing or suppressed hour
+  - residual within calibrated bounds
+  - direction flip
+stratification_decision:
+  primary_stratification: observed_irradiance_terciles
+  variable: ALLSKY_SFC_SW_DWN
+  tercile_edges:
+    tercile_1_wm2: 258.97
+    tercile_2_wm2: 589.05
+  justification: Tercile stratification on NASA POWER ALLSKY_SFC_SW_DWN provides 4,650
+    samples per bin (>200 threshold). Low irradiance (<258.97 W/m2) has narrower residual
+    spread than medium and high.
+bounds:
+  low_irradiance:
+    irradiance_min_wm2: 0.0
+    irradiance_max_wm2: 258.97
+    bound_low: -135.84
+    bound_high: 163.03
+    sample_count: 4650
+    mean_residual_kwh: -2.15
+    std_residual_kwh: 47.79
+  medium_irradiance:
+    irradiance_min_wm2: 258.97
+    irradiance_max_wm2: 589.05
+    bound_low: -272.6
+    bound_high: 232.14
+    sample_count: 4650
+    mean_residual_kwh: 9.99
+    std_residual_kwh: 91.81
+  high_irradiance:
+    irradiance_min_wm2: 589.05
+    irradiance_max_wm2: null
+    bound_low: -254.42
+    bound_high: 190.92
+    sample_count: 4650
+    mean_residual_kwh: 19.59
+    std_residual_kwh: 82.78
