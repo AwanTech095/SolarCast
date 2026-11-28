@@ -23,8 +23,8 @@ Known spec quirk: the example repo tree mentions FastAPI, but the endpoint secti
 | M2.4 | Shared MLflow tracking | Done | DagsHub run `cf85d30ae5ce4de3913ce7fd36c7e033` round-tripped its metrics, provenance and six evidence files. |
 | M2.5 | Airflow to Kubeflow candidate workflow | Demo verified | Airflow and KFP run succeeded, with eligible candidate and MLflow tracking. |
 | M2.6a | Candidate-bound deviation calibration | Done for the demonstrated candidate | Saved-model gate passed; dev-only calibration was generated and uploaded to its MLflow run. Registration and promotion remain. |
-| M2.6b | Candidate registration | Verified on shared registry | `solarcast-f1` version 1 in DagsHub identifies the exact run, bundle and calibration. Promotion remains a separate step. |
-| M2.6c | Gated registration and promotion pipeline | In progress | Graph compiles and shared promotion succeeded; updated graph needs a fresh Kubernetes run. |
+| M2.6b | Candidate registration | Verified on shared registry | `solarcast-f1` registry versions identify the exact run, bundle and calibration. |
+| M2.6c | Gated registration and promotion pipeline | Demo verified | Airflow and KFP completed the full graph and promoted the calibrated version 2 as champion. |
 | M1.review | Independent Member 2 integration acceptance | In progress | R1–R7 addressed. R8 weather availability assumptions and environment/service verification remain. |
 | M1.clearsky-scale | P95 provenance (R7) | Done (tests pass) | New candidates freeze a scale from the first development training prefix and persist its configuration and sample window. Historical holdout exposure is disclosed in the model card. |
 | M1.raw-validation | Raw meter quarantine (R6) | Done (tests pass) | Invalid values and timestamps quarantine before aggregation. Original power text is available as raw_power. Core suite 217 passed, 1 skipped, 1 deselected. |
@@ -215,15 +215,24 @@ All three files were downloaded back and matched by SHA-256. The local copies
 are under `tmp/release_candidate` and `tmp/release_calibration` and are temporary.
 Calibration did not register the candidate or approve deployment.
 
-Subsequently, the verified shared candidate `solarcast-f1` version 1 was
-promoted to the DagsHub registry's `champion` alias. The promotion command
-rechecked the candidate, matching calibration and expected version, and read
-the alias back. The automated pipeline change has not yet been run in Kubernetes.
+The updated workflow was run with promotion enabled on 2026-11-28. Airflow run
+`manual__2026-11-28T15:04:42.901747+00:00` and KFP run
+`49eeec78-0a27-443b-920a-80815465207d` succeeded. Restore, train, verify,
+calibration/registration and promotion tasks succeeded. The shared registry's
+`solarcast-f1` champion is version 2, from MLflow run
+`46017e50f06d41b386eaddbafa3e8187`, candidate
+`f0b4ecb15ed34d6b9c3de232d83d93ef`. Bundle and threshold artifacts were
+downloaded after promotion and their SHA-256 hashes matched the registry tags.
 To explicitly request promotion when triggering the DAG, use configuration
 `{"promote_to_champion": true}`. Normal DAG runs register eligible candidates
 without changing the champion. Promotion changes registry metadata; Member 3's
 serving integration still needs to retrieve and use the selected bundle and
-its calibration. Do not run concurrent promotions.
+its calibration. Do not run concurrent registrations or promotions for the same
+model. Promotion writes the approval tag before the alias; if alias updating
+fails, rerun promotion and verify the resolved alias before serving. The eligible
+path was exercised end to end. The rejected candidate guard was tested locally;
+the rejected and promotion-disabled graph branches have not had separate live
+KFP runs.
 
 The shared DagsHub registry now contains `solarcast-f1` version `1`, from run
 `a56d326ab88a43ddacb304c6a25b4c85`. The version points to the run's `bundle`
