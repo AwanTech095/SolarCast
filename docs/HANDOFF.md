@@ -1,17 +1,20 @@
 # SolarCast: Member 1 Handoff (living document)
 
 **Owner:** Emad (Member 1: Data, features, Feast, models, MLflow). **Review partner:** Member 2.
-**Last updated:** 2026-11-21 (weather-forecast scope revision). Update this file after every task (see AGENTS.md).
+**Last updated:** 2026-11-29 (documentation sync on `main` after PR #17). Update this file after every task (see AGENTS.md).
 Anyone picking up this package should be able to continue from this file alone.
 
+## 0. Current Status (as of 2026-11-29)
+- **Repository State (`main` @ `de265a9`, PR #17):** PR #17 merged the Mode E1 expected-output benchmark (`m1/e1`) into `main`. All Member 1 deliverables (`M1.0` through `M1.11`) are implemented and merged.
+- **Latest Verification (2026-11-29):** `.\.venv\Scripts\pytest -m "not network" -q` -> **88 passed, 1 skipped, 1 deselected** (`test_feature_store.py` auto-skips in `.venv` and passes in `.venv-feast`; live S3 network test deselected); `.\.venv\Scripts\ruff check .` -> **clean** (`All checks passed!`).
+- **Active MLflow Lineage:** Mode F1 champion `solarcast-f1` v4 (`HistGradientBoosting_Set_B`, run `f7fef3f7bdf241c5a53dc50d8e4713f9`) remains the forecasting model; Mode E1 is a separate retrospective expected-output benchmark using observed NASA POWER weather (clean re-log `e1_expected_output` run `5317a7268b7944a4ad054ff5dcdcde14`, `git_dirty=false`; original dirty run `6fea764103da41fea47216462954721e`) and must not replace the F1 champion or influence F1 model selection.
+- **Final Test Safeguard:** The F1 20% held-out final test partition (`2022-10-17` to `2023-11-09 UTC`, `reports/final_test_audit.json`) has **already been opened once** (`final_test_opened: true`). **Do not rerun `--final-test` for model selection, hyperparameter tuning, or automated CI**; use `--dry-run` (Fold 3) instead.
+- **Open Integration Work (Members 2 & 3):** DVC remote and shared MLflow server setup, GitHub Actions CI/CD (`.github/`), Airflow/Kubeflow pipelines (`pipelines/`), Flask serving API (`src/serving/`), Docker/Compose (`docker/`), Kubernetes manifests (`k8s/`), AWS deployment (`infra/`), and Prometheus/Grafana dashboards (`monitoring/`) are not yet implemented in the repository.
+- **External Artifact Packet:** The offline artifact packet (SHA-256 `c7304fc10e0043c7a786da9e89e8d6245772f97d400aa17f5223346b2a576e48`) is external to Git and must be transferred to Member 2 via the agreed method and verified with `scripts/verify_artifact_packet.py` before DVC tracking.
+
 ## 1. What this project is
-Forecast the next hourly AC energy output (kWh) for **one** PV site (mode **F1**) using archived forecast irradiance,
-temperature, production history and time features. Compare actual production with the stored F1 forecast to flag
-deviations after labels arrive. NASA observed weather supports a separate retrospective benchmark (mode **E1**).
-NOAA HRRR is proposed, not yet verified; follow the Member 1 verification gate in README.md before full training.
-Demonstrate through chronological historical replay, not a live plant connection. Course goal: a reproducible, tested, deployed and monitored MLOps
-system. Accuracy is secondary. Source documents: `MLOps_Course_Project_Requirements.docx` (13 pp.) and
-`SolarCast_Project_and_Team_Plan.pdf` (14 pp.). **Where they conflict, the course requirements win.**
+Forecast the next hourly AC energy output (kWh) for **one** PV site (mode **F1**) using archived NOAA HRRR forecast irradiance/cloud cover, temperature, production history, and time features. Compare actual production with the stored F1 forecast to flag deviations after labels arrive. NASA POWER observed weather supports a separate retrospective benchmark (mode **E1**).
+Demonstrate through chronological historical replay, not a live plant connection. Course goal: a reproducible, tested, deployed and monitored MLOps system. Accuracy is secondary. Source documents: `MLOps_Course_Project_Requirements.docx` (13 pp.) and `SolarCast_Project_and_Team_Plan.pdf` (14 pp.). **Where they conflict, the course requirements win.**
 Known spec quirk: the example repo tree mentions FastAPI, but the endpoint section requires **Flask**. Keep Flask.
 
 ## 2. Status board
@@ -237,14 +240,6 @@ python scripts/resolve_run.py 620faa341a8a4c14824f31e40b157fd6
 # (or directly: .\.venv\Scripts\python scripts/resolve_run.py champion)
 ```
 
-For the new data-feasibility task, follow README.md's Member 1 checklist and submit `docs/data_feasibility.md`
-plus a reusable extraction/validation script and sample lineage. No HRRR extraction command exists yet.
-
-Scope-documentation verification on 2026-11-21: `python -m pytest tests -q` passed all 4 scaffold tests
-using the available Python 3.12 host; this does not verify the pinned Python 3.11 ML stack or any data pipeline.
-README local links, code fences, checklist count and `git diff --check` passed. `python -m ruff check .`
-could not run because Ruff is not installed on this host (`No module named ruff`); no Python code was changed.
-
 ## 7. Spec traceability (Member 1)
 Course spec 3.1 modular code | 3.2 DVC tracking (with Member 2) | 3.3 MLflow runs: model type, params, data version, metrics,
 duration, artifacts, Git commit | 3.5 data/model/regression tests | 12.1 Feast: entities, feature views, offline retrieval,
@@ -263,12 +258,11 @@ materialization, online query, skew/stale/null tests, feature repo commit in MLf
 
 ## 9. Risks / known issues
 - Data access and size (prize datasets can be tens of GB): sample first, then scale.
-- Timestamp/unit errors (local vs UTC, DST, left/center/right interval alignment, kW vs kWh): verify with fixtures.
-- HRRR forecast fields, publication timing and interval alignment remain unverified; do not begin full training
-  or claim an operationally faithful backtest before the feasibility gate is reviewed.
-- Dependency conflicts between Feast, MLflow, Airflow, KFP, BentoML: keep separate environments.
+- Timestamp/unit errors (local vs UTC, DST, left/center/right interval alignment, kW vs kWh): verified with fixtures in `tests/test_data.py` and `tests/test_features.py`.
+- Dependency conflicts between Feast (`numpy>=2.0.0`), MLflow, Airflow, KFP, BentoML: keep separate environments (`.venv` vs `.venv-feast`).
+- Serving, orchestration, CI/CD, and cloud infrastructure (`src/serving/`, `pipelines/`, `docker/`, `k8s/`, `monitoring/`, `infra/`, `.github/`) are not yet implemented in the repository.
 
-## 10. Decision log
+## 10. Historical Decision Log (Chronological)
 | Date | Decision | Why |
 |---|---|---|
 | 2026-11-24 | Standalone Artifact Packet, Checksum Verification & Read-Only MLflow Lineage Audit | Packaged 31 verified data, model, and convenience files to D:\SolarCast_packet (26.81 MB uncompressed) and created D:\SolarCast_packet.zip (12.91 MB, sha256 93504e87d870e7881235d3de1fbedbff712492ae567abb05107af5536e797e21). Excluded hrrr_parts/ and exploratory samples june_week_extracted / mixed_week_extracted. Excluded mlruns/ due to absolute Windows file URIs breaking cross-machine portability (runs will be re-logged to the shared server by running python -m src.models.train once tracking URI exists). Generated CHECKSUMS.sha256, PACKET_MANIFEST.json mapping each file to its pipeline generation command, and performed read-only MLflow lineage audit across the champion run, registered model solarcast-f1 v1-v4 (confirming v4 is champion, stages/aliases unset in local store), and operational runs without modifying any runs or results. Built scripts/verify_artifact_packet.py, verified on the packet, and tested deliberate 1-byte corruption asserting detection and abort. |
@@ -298,7 +292,7 @@ materialization, online query, skew/stale/null tests, feature repo commit in MLf
 | 2026-11-13 | First candidate system 2107; backups 2105, 9068 | Mid-size fixed system with long history; not yet validated |
 | 2026-11-13 | Preferred route: PVDAQ via OEDI + NASA POWER (UTC) | Named in team plan; sources reviewed |
 
-## 11. Changelog
+## 11. Historical Changelog
 - 2026-11-24 (M1.11 - Weather-Adjusted Expected-Output Benchmark Mode E1): Implemented retrospective, weather-adjusted expected-output benchmark src/models/e1.py using NASA POWER observed weather of the target hour. Audited 60,096 raw NASA records (0 fill values, 100.00% window coverage). Proved shift alignment peaks at 0 hours (r=0.9399 with clear-sky GHI, r=0.8714 with target kWh). Built zero-lag feature matrix and tuned 10 fixed candidates across 3-fold expanding CV on Train/Dev daylight hours: HistGradientBoosting (lr=0.05, iter=100, max_leaf_nodes=31) won with 55.18 kWh daylight MAE (6.18% cap-MAE) and 77.37 kWh RMSE. Calibrated out-of-fold validation residuals across observed irradiance terciles (T1=258.97, T2=589.05 W/m2) and froze P1/P99 bounds into configs/e1.yaml before test evaluation. Evaluated strictly once on the held-out test partition (reports/e1_evaluation.json): primary daylight MAE 54.86 kWh (6.14% cap-MAE) and all daylight MAE 56.00 kWh (6.27% cap-MAE), demonstrating minimal generalization gap (-0.32 kWh). Compared side-by-side with F1 on matched hours: explained physical reason why F1 achieves lower MAE (32.69 kWh vs 54.86 kWh) due to 15-minute plant inverter persistence lags (+144 kWh importance), whereas E1 is pure weather-to-power with zero plant history. Benchmarked deviation detection on copies of test partition (seed 42, reports/e1_deviation_summary.json): E1 achieves 100% detection on bad values (1500 kWh, delay 1.0h) vs F1's 90%, 80% on zero output (delay 1.0h) vs F1's 95%, 0% on 30% drop (wider bounds in high sun) vs F1's 60%, 100% compliance on isolated single-hour drop, and 3.69 false alerts per 1,000h vs F1's 0.43. On 43 natural SUSPECT_ZERO episodes, E1 is vastly superior (60.47% vs 13.95% detection, median delay 2.0h vs 3.0h) because F1 suffers from persistence lag contamination (forecast collapses to 0 with inverter drop), while E1 sees bright sun and alerts reliably. Logged MLflow run e1_expected_output (6fea764103da41fea47216462954721e) with cryptographic lineage tags and artifacts. Authored docs/e1_expected_output.md. Added comprehensive unit test suite in tests/test_e1.py (5 tests). Full test suite (88 tests) passes in 32.5s; ruff clean. Branch m1/e1.
 - 2026-11-24 (M1.10 - MLflow Lineage Tracking, Model Registry Setup, Run Resolver CLI & Test Suite Network Isolation): Resolved all cryptographic lineage gaps identified in the artifact packet audit. (1) Implemented stdlib-only provenance helper src/models/lineage.py (log_lineage) logging git commit, git dirty status, data file hashes (hourly, hrrr, qh, feast), manifest hash, feature schema version & hash, configuration hashes (evaluation.yaml, model_params.yaml), and bundle sha256; integrated into train.py, evaluate.py, deviation.py, replay_monitoring.py, and materialize.py without third-party dependencies (compatible across .venv and .venv-feast). Added unit test suite in tests/test_lineage.py (7 passed). (2) Implemented scripts/tag_existing_runs.py retroactively tagging historical runs with verified provenance tags (prefix lineage_added_later. and timestamp lineage_added_later_at): verified champion artifact bundle sha256 (f72de152727fd406ac35a08cfa83289b6a61b031e0b3f4eb52008288e3980619) exactly matches models/solarcast_f1_bundle.joblib; verified logged data hashes match current disk files; honestly tagged unlogged hashes as unverified; documented champion run working-tree state (uncommitted changes at run time committed in 0afc5c6). (3) Implemented scripts/setup_model_registry.py: tested and confirmed MLflow 2.17.2 local file store supports aliases, tags, and descriptions; set alias champion on solarcast-f1 v4; set version tags (mode=F1, feature_set=B, schema_version=1.1.0, gate_eligible=true, final_test_opened=true, bundle_sha256, source_run_id); tagged v1-v3 status=superseded; updated descriptions with factual run history; saved status to reports/model_registry_status.json. (4) Implemented scripts/resolve_run.py resolving any run ID or champion to code commit, dirty flag, data hashes, schema version/hash, bundle hash, params, and metrics, verifying each against local disk with [OK], [MISMATCH], or [NOT RECORDED]. (5) Authored docs/mlflow_lineage.md documenting lineage architecture, run audit table, tuning run comparison, and shared server migration runbook. (6) Identified tests/test_data.py::TestHRRRExtraction::test_regression_june_week_sample as making live AWS S3 network calls via s3fs; added @pytest.mark.network and registered marker in pyproject.toml. Full test suite (83 tests) passes in 33.5s with -m "not network"; ruff clean. Branch m1/lineage.
 - 2026-11-24 (M1.9 - Artifact Packet Generation, Verification CLI, Lineage Audit & Zip Archive): Implemented scripts/make_artifact_packet.py and scripts/verify_artifact_packet.py. Generated D:\SolarCast_packet containing 31 payload files (28,116,883 bytes, ~26.81 MB) preserving relative directory structure. Generated CHECKSUMS.sha256 and PACKET_MANIFEST.json with pipeline commands from docs/handoff_member2.md, git facts (commit, branch), python 3.11.9 and 20 key package versions, and local MLflow tracking facts. Conducted read-only MLflow lineage audit across champion run (f7fef3f7bdf241c5a53dc50d8e4713f9), solarcast-f1 registered versions (v1-v4, v4 champion), final_test_evaluation, deviation_detector, monitoring_replay, and feature_store_materialization. Created D:\SolarCast_packet.zip (13,535,820 bytes, ~12.91 MB, sha256 93504e87d870e7881235d3de1fbedbff712492ae567abb05107af5536e797e21). Verified integrity with scripts/verify_artifact_packet.py and verified that a deliberately corrupted copy fails with exit code 1. Updated docs/handoff_member2.md and docs/HANDOFF.md. All 77 unit tests pass; ruff clean. Branch m1/packet.
@@ -325,14 +319,14 @@ materialization, online query, skew/stale/null tests, feature repo commit in MLf
 - 2026-11-15 (P1 - Scaffolding): Completed Member 1 package scaffold on branch m1/scaffold: created package directories (configs, data/{raw,processed}, src/{data,features,models}, feature_store/feature_repo, tests/fixtures, evidence), added empty __init__.py in src packages and .gitkeep in empty folders, added .env.example, configured pyproject.toml with ruff line-length 100, added tests/test_smoke.py (tests pass), updated .gitignore with data/ and mlruns/, extended README.md with Member 1 setup section.
 - 2026-11-13: File created. Sources reviewed. No code written yet.
 
-## 12. Next steps
-1. **Member 2 Review & Integration:**
-   - Review `docs/handoff_member2.md` and verify DVC tracking tables and clean-clone checklist.
-   - Configure CI/CD pipeline using `pytest -m "not network"`.
-   - Implement Airflow / KFP retraining DAG with trigger webhook consuming `configs/alert_event_schema.json` (v1.1.0) and retraining trigger policy (24-hour cooldown, at most one active run per site, minimum new labels).
-2. **Member 3 Review & Serving Deployment:**
-   - Review `docs/handoff_member3.md`, bundle loader signatures, and `docs/samples/predict_requests.json`.
-   - Implement Flask serving API and load-balancer mounting `online_store_snapshot.db` read-only.
-   - Configure prediction and actuals logging schemas (`predictions.jsonl`, `actuals.jsonl`) for continuous evaluation.
-3. **Oral Defense Rehearsal:**
-   - Review demonstrations and commands in `docs/member1_defense_checklist.md`.
+## 12. Remaining Integration & Handover Steps
+1. **Member 2 — Data Versioning, Orchestration & CI/CD (Open):**
+   - Transfer the external artifact packet from Member 1 via the agreed method, verify it with `scripts/verify_artifact_packet.py` (packet SHA-256 `c7304fc10e0043c7a786da9e89e8d6245772f97d400aa17f5223346b2a576e48`), and configure DVC remote tracking for `data/raw/`, `data/processed/`, and `models/` (neither the packet nor DVC remote is on `main`).
+   - Provision shared MLflow tracking server and re-log training/Feast/monitoring/E1 runs (without re-running `--final-test`).
+   - Implement GitHub Actions CI/CD (`.github/workflows/`) running `pytest -m "not network"` and `ruff check .` (plus `.venv-feast` for Feast tests), and Airflow/Kubeflow retraining DAGs (`pipelines/`) consuming `configs/alert_event_schema.json` (`v1.1.0`) and running `python -m src.models.evaluate --dry-run`.
+2. **Member 3 — Serving, Containerization, Cloud & Dashboards (Open):**
+   - Implement Flask serving API (`src/serving/`) loading `models/solarcast_f1_bundle.joblib` and matching `docs/samples/predict_requests.json` / `predict_responses.json` (`GET /health`, `GET /model-info`, `POST /predict`).
+   - Implement Docker/Compose (`docker/`), Kubernetes manifests (`k8s/`), AWS deployment (`infra/`), and Prometheus/Grafana dashboards (`monitoring/`) using read-only SQLite Feast snapshots (`online_store_snapshot.db`) or Redis/Postgres.
+   - Implement `predictions.jsonl` and `actuals.jsonl` logging for delayed-label monitoring joins.
+3. **Final Team Packaging & Oral Defense:**
+   - Reconcile individual contribution statements, live deployment evidence (`evidence/`), and oral defense demos (`docs/member1_defense_checklist.md`).

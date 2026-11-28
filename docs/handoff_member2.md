@@ -2,8 +2,13 @@
 
 **Author:** Member 1 (Data, Features, Feast, Models, MLflow)  
 **Target Audience:** Member 2 (DVC, CI/CD, Airflow/KFP Pipelines, Remote Infrastructure)  
-**Schema Versions:** Data Manifest `1.0`, Feature Schema `1.1.0`, Evaluation Config `1.0.0`, Alert Event Schema `1.0.0`  
-**Repository Branch:** `m1/handoff-docs`
+**Schema Versions:** Data Manifest `1.0`, Feature Schema `1.1.0`, Evaluation Config `1.0.0`, Alert Event Schema `1.1.0`
+**Repository Branch:** `main` (PR #17 merged @ `de265a9`)
+
+> **Integration Status & Open Blockers (as of 2026-11-29):**
+> - **Implemented by Member 1:** Data ingestion/validation (`src/data/`), HRRR extraction (`scripts/hrrr_extract.py`), Feast offline/online store (`src/features/`, `feature_store/`), Mode F1 training/eval (`src/models/train.py`, `evaluate.py`, `bundle.py`), Mode E1 retrospective benchmark (`src/models/e1.py`), deviation & monitoring (`src/models/deviation.py`, `drift.py`, `performance_monitor.py`, `scripts/replay_monitoring.py`), and MLflow lineage (`src/models/lineage.py`).
+> - **Open for Member 2 (not yet in repository):** DVC remote configuration, shared MLflow tracking server, GitHub Actions CI/CD (`.github/workflows/`), Airflow/Kubeflow orchestration (`pipelines/`), and monitoring/retraining trigger integration.
+> - **Artifact Packet Note:** The artifact packet is external to the Git repository and must be transferred from Member 1 to Member 2 through the agreed method. Before using or tracking it with DVC, verify it with `scripts/verify_artifact_packet.py` (known packet SHA-256: `c7304fc10e0043c7a786da9e89e8d6245772f97d400aa17f5223346b2a576e48`). Neither the packet nor the DVC remote is configured on `main`.
 
 ---
 
@@ -15,8 +20,9 @@
 | **HRRR Forecast Weather** | Member 1 | `scripts/hrrr_extract.py`, `data/processed/hrrr_forecast_features.parquet` | Distribute pre-extracted weather dataset via DVC/Drive; **do not re-extract in CI**. |
 | **Feature Engineering & Feast** | Member 1 | `src/features/preprocessing.py`, `src/features/build_feature_table.py`, `feature_store/`, `src/features/feast_provider.py` | Isolate Feast in `.venv-feast`; materialize SQLite store snapshot for offline/serving. |
 | **Model Training & Gating** | Member 1 | `src/models/tune.py`, `src/models/train.py`, `src/models/evaluate.py`, `configs/evaluation.yaml`, `configs/model_params.yaml` | Build Airflow/KFP retraining DAG; wire DagsHub/remote MLflow tracking server. |
-| **Deviation Engine** | Member 1 | `src/models/deviation.py`, `configs/deviation.yaml`, `configs/alert_event_schema.json` | Implement alert event consumer webhook/trigger for automated retraining DAG. |
-| **CI/CD & Remote Infra** | Member 2 | GitHub Actions workflows, DagsHub DVC remote, Docker images, Airflow/KFP | Configure runners with dual venv (`.venv` and `.venv-feast`), execute `pytest -m "not network"`. |
+| **Deviation & Monitoring** | Member 1 | `src/models/deviation.py`, `src/models/drift.py`, `src/models/performance_monitor.py`, `scripts/replay_monitoring.py`, `configs/deviation.yaml`, `configs/monitoring.yaml`, `configs/alert_event_schema.json` | Implement alert event consumer webhook/trigger for automated retraining DAG and integrate monitoring outputs. |
+| **Mode E1 Benchmark** | Member 1 | `src/models/e1.py`, `configs/e1.yaml`, `scripts/log_e1_mlflow.py`, `docs/e1_expected_output.md` | Track `models/solarcast_e1_bundle.joblib` in DVC/MLflow; E1 is a retrospective benchmark using observed NASA POWER weather and must not replace the F1 champion or influence F1 model selection. |
+| **CI/CD & Remote Infra** | Member 2 | GitHub Actions workflows (`.github/`), DVC remote, shared MLflow server, Airflow/KFP (`pipelines/`) | Configure runners with `.venv` (and `.venv-feast` if testing Feast), execute `pytest -m "not network"` and `ruff check .`. |
 
 ---
 
@@ -257,10 +263,11 @@ Tracks operational data infrastructure, Feast feature store materialization, and
   - **Metrics**: `injected_zero_detection_rate_pct` (`95.0`), `injected_badval_detection_rate_pct` (`90.0`), `injected_drop30_detection_rate_pct` (`60.0`), `isolated_single_hour_compliance_pct` (`100.0`), `unmodified_fa_per_1000h` (`0.43`), `natural_sz_detection_rate_pct` (`13.95`), `natural_sz_median_delay_h` (`3.0`).
   - **Artifacts**: `deviation.yaml`, `alert_event_schema.json`, `deviation_summary.json`.
 - **Run 3: `e1_expected_output` (Retrospective Benchmark Mode E1)**:
-  - **Tags**: `mode` (`E1`), `is_forecast` (`false`), `e1_bundle_sha256`, `e1_config_sha256`, `git_commit`, `git_dirty`.
+  - **Run IDs**: Clean re-log `5317a7268b7944a4ad054ff5dcdcde14` (`git_dirty=false`, commit `30aaec2`); original dirty run `6fea764103da41fea47216462954721e` (`git_dirty=true`, commit `9d1e062`).
+  - **Tags**: `mode` (`E1`), `is_forecast` (`false`), `e1_bundle_sha256` (`99591e59...`), `e1_config_sha256`, `git_commit`, `git_dirty`.
   - **Params**: `model_type` (`solarcast-e1`), `model_role` (`retrospective_expected_output_benchmark`), `weather_source` (`NASA_POWER_hourly_observed`), `shift_hours` (`0`), `production_lags` (`none`).
   - **Metrics**: `validation_daylight_mae_kwh` (`55.18`), `test_primary_daylight_mae_kwh` (`54.86`), `test_all_daylight_mae_kwh` (`56.00`), `injected_bad_value_det_pct` (`100.0`), `injected_zero_output_det_pct` (`80.0`), `injected_30pct_drop_det_pct` (`0.0`), `natural_suspect_zero_det_pct` (`60.47`), `natural_suspect_zero_delay_h` (`2.0`), `unmodified_false_alerts_per_1000h` (`3.69`).
-  - **Artifacts**: `e1_tuning_summary.json`, `e1_evaluation.json`, `e1_deviation_summary.json`, `configs/e1.yaml`. Full report in `docs/e1_expected_output.md`.
+  - **Artifacts**: `e1_tuning_summary.json`, `e1_evaluation.json`, `e1_deviation_summary.json`, `configs/e1.yaml`. Full report and comparability caveat in `docs/e1_expected_output.md`.
 
 ### 4.3 Model Registry, Cryptographic Lineage & Resolver
 The MLflow Model Registry (`solarcast-f1`) is configured on the local file store and will migrate cleanly to the shared server:
@@ -355,8 +362,8 @@ In CI runners (e.g. GitHub Actions), run tests using the main `.venv`. Feast uni
 pytest -m "not network"
 ```
 - **Pytest Markers**:
-  - `@pytest.mark.network`: Skips tests requiring live external HTTP connections (e.g., live NASA POWER API or OEDI S3 downloads).
-  - `-m "not network"`: Executes 61 unit tests across data validation, aggregation, feature engineering, baselines, models, and deviation detector in ~56 seconds.
+  - `@pytest.mark.network`: Skips tests requiring live external HTTP/S3 connections (e.g., live OEDI/HRRR S3 downloads).
+  - `-m "not network"`: Executes 88 unit tests across data, features, baselines, models, deviation, monitoring, lineage, contract samples, and E1 (with 1 Feast test auto-skipping cleanly in `.venv` and 1 network test deselected).
 
 ---
 
@@ -374,7 +381,7 @@ Measured on the reference Windows host (Python 3.11):
 | **Model Training & Gating** | `python -m src.models.train` | 25–35 s | 3-fold CV tuning, Set A vs B benchmark, refit champion, save bundle |
 | **Evaluation Dry-Run** | `python -m src.models.evaluate --dry-run` | 20–30 s | Full evaluation on Fold 3 within Train/Dev |
 | **Deviation Calibration** | `python -m src.models.deviation --log-mlflow` | 10–15 s | Calibrates P1/P99 thresholds, benchmarks fault injection |
-| **Pytest CI Suite** | `pytest -m "not network"` | ~56 s | 61 unit tests pass, 1 skipped cleanly |
+| **Pytest CI Suite** | `pytest -m "not network" -q` | ~63 s | `88 passed, 1 skipped, 1 deselected` (verified 2026-11-29; Feast-specific test requires `.venv-feast`) |
 | **Feast Test Suite** | `.venv-feast: pytest tests/test_feature_store.py` | ~33 s | 9 unit tests pass in dedicated Feast environment |
 
 ---
@@ -383,11 +390,11 @@ Measured on the reference Windows host (Python 3.11):
 
 To reproduce the entire pipeline from scratch on a clean machine:
 
-- [ ] **1. Clone repository & checkout branch**:
+- [ ] **1. Clone repository & checkout `main`**:
   ```powershell
   git clone <repo-url>
   cd SolarCast
-  git checkout m1/handoff-docs
+  git checkout main
   ```
 - [ ] **2. Create and initialize main `.venv`**:
   ```powershell
@@ -409,9 +416,9 @@ To reproduce the entire pipeline from scratch on a clean machine:
   ```
 - [ ] **5. Run primary project test suite**:
   ```powershell
-  .\.venv\Scripts\pytest -m "not network"
+  .\.venv\Scripts\pytest -m "not network" -q
   ```
-  *(Expect: 61 passed, 1 skipped).*
+  *(Expect: `88 passed, 1 skipped, 1 deselected`; the Feast-specific test auto-skips in `.venv` and requires the separate `.venv-feast` environment in Step 6).*
 - [ ] **6. Run Feast feature store test suite**:
   ```powershell
   .\.venv-feast\Scripts\pytest tests/test_feature_store.py
@@ -501,8 +508,9 @@ When production deviation alerts or feature drift are detected, an automated ret
 To facilitate DVC initialization, CI/CD runner setup, and pipeline replication without downloading multi-gigabyte raw datasets, Member 1 has packaged an offline artifact packet outside the repository at `D:\SolarCast_packet` and compressed archive `D:\SolarCast_packet.zip`.
 
 ### 11.1 Packet Summary & Key Metrics
+- **External Transfer & Verification**: The artifact packet is external to the Git repository (`main` does not contain the packet or a configured DVC remote). It must be transferred from Member 1 to Member 2 through the agreed method and verified with `scripts/verify_artifact_packet.py` before using or tracking it with DVC.
 - **Packet Directory**: `D:\SolarCast_packet` (never committed to Git)
-- **Compressed Archive**: `D:\SolarCast_packet.zip` (13,535,820 bytes, ~12.91 MB; SHA-256: `93504e87d870e7881235d3de1fbedbff712492ae567abb05107af5536e797e21`)
+- **Known Packet SHA-256**: `c7304fc10e0043c7a786da9e89e8d6245772f97d400aa17f5223346b2a576e48` (archive `D:\SolarCast_packet.zip`, 13,535,820 bytes, ~12.91 MB; earlier local build SHA-256 `93504e87d870e7881235d3de1fbedbff712492ae567abb05107af5536e797e21`)
 - **Total Payload Files**: 31 files (28,116,883 bytes uncompressed, ~26.81 MB)
 - **Inclusions**:
   - `data/raw/`: 20 files (raw 15-minute active power meter CSV, site metadata JSONs, raw environment samples, 7 annual NASA POWER hourly weather JSON files).
