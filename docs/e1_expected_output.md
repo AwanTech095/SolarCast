@@ -180,6 +180,17 @@ Neither detector dominates across all scenarios; each carries distinct operation
 - **Injected zero output (3h)**: E1 `80%` vs F1 `95%`.
 - **Complementary Engineering Role**: **F1** is suited for operational 1-hour ahead forecasting and detecting partial drops with low false-alert cost, while **E1** provides a retrospective, lag-free expected-output reference with higher false-alert cost.
 
+### Natural `SUSPECT_ZERO` Methodology & Comparability
+- **Episode & Window Definition**: Both `scripts/benchmark_e1_deviations.py` and `src/models/deviation.py` (`run_natural_suspect_zero_evaluation`) evaluated the same **43 contiguous `SUSPECT_ZERO` episodes** (286 hours total) across `2018-07-12..2023-11-09` (38 episodes in Train/Dev `2018-07-13..2022-06-05`; 5 episodes in Test `2022-11-01..2023-04-07`), treating `SUSPECT_ZERO` hours as `VALID` with `actual = 0.0 kWh`.
+- **Bounds Used**:
+  - **E1**: Frozen P1/P99 bounds from `configs/e1.yaml`, calibrated on out-of-fold validation residuals ($N=13,950$ daylight hours across expanding Folds 1–3) stratified by NASA POWER irradiance terciles.
+  - **F1**: Frozen P1/P99 bounds from `configs/deviation.yaml`, calibrated on out-of-fold validation residuals ($N=13,914$ VALID daylight hours across expanding Folds 1–3) stratified by HRRR forecast cloud-cover bins.
+- **Predictions (In-Sample vs Out-of-Fold)**:
+  - **E1 (`60.47%`, 26/43, median delay 2.0h)**: Used `models/solarcast_e1_bundle.joblib`, which was trained on all `VALID` daylight hours of Train/Dev (`2018-07-12..2022-10-17`, excluding `SUSPECT_ZERO` rows). Thus, the 38 Train/Dev episodes (2018–2022) used **in-sample** predictions on years E1 was trained on; only the 5 Test episodes (2022–2023) were out-of-sample.
+  - **F1 (`13.95%`, 6/43, median delay 3.0h)**: Although the docstring of `run_natural_suspect_zero_evaluation` in `src/models/deviation.py` mentions out-of-fold models for earlier years, the implementation calls `load_bundle(bundle_path).predict(merged)` using `models/solarcast_f1_bundle.joblib` (trained on all `VALID` daylight hours of Train/Dev `2018-07-12..2022-10-17`, excluding `SUSPECT_ZERO` rows). Thus, F1 **also** used in-sample predictions on the 38 Train/Dev episodes (2018–2022) and out-of-sample predictions only on the 5 Test episodes (2022–2023).
+- **Recomputed E1 Out-of-Fold Natural-Case Result**: Recomputing E1 on the Train/Dev expanding validation folds (`TimeSeriesSplit(n_splits=3)` on `VALID` daylight hours, Folds 1–3 covering `2019-07-31..2022-10-17`, without re-reading the final test partition) yields **23 / 32 episodes detected (71.88%, 223 hours, median delay 2.0h)**; 6 earlier episodes (`2018-07..2019-07`) fall in the initial training-only window before Fold 1 validation, and 5 episodes fall in the Test partition.
+- **Comparability**: The reported full-window numbers (`E1 60.47%` vs `F1 13.95%`) both mix 38 in-sample Train/Dev episodes with 5 out-of-sample Test episodes. E1's recomputed OOF number (`71.88%` on 32 validation-fold episodes, `2019-07..2022-10`) and F1's reported number (`13.95%` on 43 full-window episodes, `2018-07..2023-11`, using the full Train/Dev bundle) are **not directly comparable** because they evaluate different episode subsets and F1 was not recomputed out-of-fold.
+
 ---
 
 ## 8. Provenance and Cryptographic Lineage
