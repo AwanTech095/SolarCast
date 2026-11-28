@@ -1,7 +1,7 @@
 # SolarCast: Member 1 Handoff (living document)
 
 **Owner:** Emad (Member 1: Data, features, Feast, models, MLflow). **Review partner:** Member 2.
-**Last updated:** Member 2 step 5, Airflow and Kubeflow orchestration. Update this file after every task (see AGENTS.md).
+**Last updated:** Member 2 step 5, local Airflow and Kubeflow demo setup. Update this file after every task (see AGENTS.md).
 Anyone picking up this package should be able to continue from this file alone.
 
 ## 1. What this project is
@@ -21,7 +21,7 @@ Known spec quirk: the example repo tree mentions FastAPI, but the endpoint secti
 | M2.2 | DVC snapshot | Done | Uploaded 30 objects to the team DagsHub remote. An empty-cache checkout restored 28 payload files and matched all 31 receipt hashes. |
 | M2.3 | GitHub Actions CI | Done | Hosted lint, fixture tests, DagsHub restore, checksum verification and model contract tests passed on Python 3.11 in run `45988516079`. |
 | M2.4 | Shared MLflow tracking | Done | DagsHub run `cf85d30ae5ce4de3913ce7fd36c7e033` round-tripped its metrics, provenance and six evidence files. |
-| M2.5 | Airflow to Kubeflow candidate workflow | Compiled and locally tested | Manual DAG, immutable image recipe, three connected KFP stages and typed gate evidence. Live deployment requires an Airflow worker and KFP namespace with artifact storage. |
+| M2.5 | Airflow to Kubeflow candidate workflow | Demo verified | Airflow and KFP run succeeded, with eligible candidate and MLflow tracking. |
 | M1.review | Independent Member 2 integration acceptance | In progress | R1–R7 addressed. R8 weather availability assumptions and environment/service verification remain. |
 | M1.clearsky-scale | P95 provenance (R7) | Done (tests pass) | New candidates freeze a scale from the first development training prefix and persist its configuration and sample window. Historical holdout exposure is disclosed in the model card. |
 | M1.raw-validation | Raw meter quarantine (R6) | Done (tests pass) | Invalid values and timestamps quarantine before aggregation. Original power text is available as raw_power. Core suite 217 passed, 1 skipped, 1 deselected. |
@@ -165,10 +165,11 @@ through the cluster's secret manager:
 | `solarcast-mlflow` | `username`, `token` | DagsHub MLflow write access for the train task |
 
 Place `orchestration/dags/solarcast_candidate.py` in the Airflow 3 DAG folder.
-Install `requirements-orchestration.txt` in the Airflow deployment's runtime
-using the deployment's constraints. Mount the compiled YAML on the worker and
-set `SOLARCAST_KFP_HOST`, `SOLARCAST_KFP_NAMESPACE`, and
-`SOLARCAST_PIPELINE_PACKAGE` to the endpoint, namespace and mounted file path.
+Install `requirements-orchestration.txt` in an isolated environment on the Airflow worker.
+Mount the compiled YAML and `orchestration/kfp_client.py` on the worker. Set
+`SOLARCAST_KFP_HOST`, `SOLARCAST_KFP_NAMESPACE`, `SOLARCAST_PIPELINE_PACKAGE`,
+`SOLARCAST_KFP_CLIENT_SCRIPT`, and `SOLARCAST_KFP_PYTHON` to the endpoint,
+namespace, mounted YAML, mounted client script, and isolated Python executable.
 Set `SOLARCAST_KFP_TOKEN` through the worker's secret store if its endpoint
 requires a bearer token. Trigger the DAG, open the recorded KFP run ID, and
 inspect the gate output and the candidate MLflow run. Links and platform setup
@@ -183,9 +184,99 @@ the receipt and exported all three inputs. Hosted lint/fixtures, KFP compilation
 and the clean DVC/model contract job all passed on `659d913`.
 [Hosted CI run](https://github.com/AwanTech095/SolarCast/actions/runs/46032468645)
 
-Docker Desktop's Linux
-engine was unavailable and kubectl had no current context. A published image
-and an Airflow-to-KFP run remain deployment verification work.
+#### Local course demo
+
+On 2026-11-28 the worker image was built, pushed and verified with DVC 3.63.0.
+Airflow registered the DAG after mounting its ConfigMap file using `subPath`.
+Airflow run `manual__2026-11-28T13:04:47.549991+00:00` submitted KFP run
+`9453e256-674b-4d62-9bc0-8a17554d9e0a` (workflow
+`solarcast-historical-candidate-dgkqk`). Kubeflow succeeded, including the
+restore, training and verification stages. The verification log reported an
+eligible candidate. The selected model's MLflow run is
+`3f476d0050cc4aaeb3a8ff3188cc0f76`. Airflow recorded the run as failed because
+the wait task used `run_id`, a reserved Airflow argument. The task parameter was
+renamed to `kfp_run_id`. The corrected Airflow run
+`manual__2026-11-28T13:25:27.339335+00:00` succeeded. Its KFP run
+`592d7e84-b72c-4416-a0ae-a628e109679f` succeeded and verification reported the
+candidate eligible. Selected model MLflow run `a56d326ab88a43ddacb304c6a25b4c85`.
+The Airflow database is ephemeral.
+
+Use the Docker Desktop Linux engine, a dedicated `kind` cluster named `solarcast`,
+and the KFP standalone installation with its bundled artifact store. Use a
+dedicated kubeconfig so demo commands target this cluster. Start the loopback
+registry only if `solarcast-registry` does not already exist.
+
+```powershell
+docker run -d --name solarcast-registry -p 127.0.0.1:5501:5000 registry:3
+kind create cluster --name solarcast --kubeconfig tmp/solarcast-kubeconfig --wait 180s
+$kube = 'tmp/solarcast-kubeconfig'
+docker network connect kind solarcast-registry
+docker exec solarcast-control-plane mkdir -p /etc/containerd/certs.d/localhost:5501
+'[host."http://solarcast-registry:5000"]' | docker exec -i solarcast-control-plane cp /dev/stdin /etc/containerd/certs.d/localhost:5501/hosts.toml
+$kfp = '2.17.3'
+$base = 'github.com/kubeflow/pipelines/manifests/kustomize'
+kubectl --kubeconfig $kube apply -k "$base/cluster-scoped-resources?ref=$kfp"
+kubectl --kubeconfig $kube wait --for=condition=Established --timeout=120s crd/applications.app.k8s.io
+kubectl --kubeconfig $kube apply -k "$base/env/platform-agnostic?ref=$kfp"
+kubectl --kubeconfig $kube -n kubeflow get pods
+```
+
+Create the two namespace secrets above through the cluster secret workflow. Build
+and push the worker using the earlier recipe with `localhost:5501` as the registry.
+Compile the package using that worker's pushed digest. Then deploy Airflow.
+
+```powershell
+docker build -f docker/airflow-demo.Dockerfile -t localhost:5501/solarcast-airflow:local .
+docker push localhost:5501/solarcast-airflow:local
+kubectl --kubeconfig $kube -n kubeflow create configmap solarcast-airflow-dag --from-file=orchestration/dags/solarcast_candidate.py --dry-run=client -o yaml | kubectl --kubeconfig $kube -n kubeflow apply -f -
+kubectl --kubeconfig $kube -n kubeflow create configmap solarcast-pipeline-package --from-file=pipeline.yaml=tmp/solarcast-candidate.yaml --from-file=kfp_client.py=orchestration/kfp_client.py --dry-run=client -o yaml | kubectl --kubeconfig $kube -n kubeflow apply -f -
+kubectl --kubeconfig $kube -n kubeflow apply -f orchestration/local/airflow.yaml
+kubectl --kubeconfig $kube -n kubeflow rollout status deployment/solarcast-airflow --timeout=180s
+```
+
+From separate PowerShell terminals, forward the Airflow and KFP UI ports to
+loopback. Open Airflow on port `18080`, sign in with the local standalone login,
+trigger `solarcast_candidate`, and open the recorded KFP run on port `18081`.
+Save the Airflow run ID, KFP run ID, development gate JSON, and candidate MLflow
+run ID. Airflow standalone uses an ephemeral SQLite database in this demo.
+
+```powershell
+kubectl --kubeconfig tmp/solarcast-kubeconfig -n kubeflow port-forward deployment/solarcast-airflow 18080:8080
+kubectl --kubeconfig tmp/solarcast-kubeconfig -n kubeflow port-forward svc/ml-pipeline-ui 18081:80
+```
+
+[kind local registry](https://kind.sigs.k8s.io/docs/user/local-registry/)
+and [standalone KFP installation](https://www.kubeflow.org/docs/components/pipelines/operator-guides/installation/).
+
+Local verification reached a working Docker Linux engine, a loopback registry,
+and a Ready `kind-solarcast` node. KFP 2.17.3 platform-agnostic manifests applied
+and the two namespace secrets were created. The Airflow image built, pushed to
+the loopback registry, and loaded `solarcast_candidate` with zero import errors
+against a disposable Airflow database. The worker was still installing Python
+ dependencies. The cluster's pipeline ConfigMap initially contains only the SDK
+client. Apply it again using the command above after compiling `pipeline.yaml`
+with the real worker digest, then verify backend readiness and trigger the DAG.
+The first worker build failed in pip with a JSONDecodeError while fetching package
+metadata. A retry using the official PyPI index and longer timeouts was started;
+its log is `tmp/solarcast-worker-retry-20261128.txt`. Verify that it completes
+and pushes the image before compiling the actual pipeline package.
+The retry was interrupted after it stopped producing output. A diagnostic
+Python container remained in Created state and a Docker inspect request also
+stalled. A request to stop the SolarCast node was issued but has not completed.
+Docker Desktop was restarted by the user. A fresh container reached PyPI with
+HTTP 200, the local registry was restarted, and a new build was started with log
+`tmp/solarcast-worker-restart-build.txt`. Package metadata downloads were in
+progress at the last check. Verify the resulting image and push before use.
+That build installed the project requirements but failed to resolve `dvc==3.63.0`.
+A container request to the PyPI release endpoint returned HTTP 200. The Dockerfile
+now installs project and DVC requirements in separate cached layers, and a fresh
+build was started with log `tmp/solarcast-worker-split-build.txt`.
+The project dependency layer completed, but DVC installation failed with a
+read timeout from files.pythonhosted.org. The Dockerfile now declares pip's
+timeout and retry build arguments so they take effect. Retry the build using
+the cached project layer, and verify the DVC command before use.
+The fixture run passed 224 tests with two skips. Lint passed with the untracked
+planning PDF generator excluded.
 
 ### Member 2 shared MLflow
 
@@ -842,6 +933,7 @@ materialization, online query, skew/stale/null tests, feature repo commit in MLf
 
 - Member 2 step 5: Added the manual Airflow DAG, digest-pinned KFP graph and worker image definition. Added isolated restore, training and saved-candidate gate stages, plus fixture and CI compilation checks. Deployment and live-run verification require the target infrastructure.
 
+- Member 2 step 5 local demo: Added the Airflow standalone deployment recipe and isolated the KFP SDK from Airflow's Python environment. Documented the local cluster, registry, and demo evidence to collect.
 - Member 2 step 4: Added DVC pointer lineage and the snapshot verification command. Recorded and verified shared MLflow run `cf85d30ae5ce4de3913ce7fd36c7e033` with six artifact round trips. Next is orchestration.
 
 - Member 2 step 3 completion: Verified authenticated DagsHub restore and both hosted jobs. Preserved the three historical JSON records' receipt bytes across platforms with explicit Git attributes.

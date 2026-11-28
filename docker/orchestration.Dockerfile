@@ -1,6 +1,8 @@
-FROM python:3.11-slim
+FROM python:3.11-trixie
 
 ARG SOURCE_REVISION
+ARG PIP_DEFAULT_TIMEOUT=180
+ARG PIP_RETRIES=10
 WORKDIR /opt/solarcast
 ENV CI=true \
     DVC_NO_ANALYTICS=true \
@@ -10,13 +12,13 @@ ENV CI=true \
     OMP_NUM_THREADS=2 \
     OPENBLAS_NUM_THREADS=2
 
-RUN apt-get update && apt-get install -y --no-install-recommends git libgomp1 \
-    && rm -rf /var/lib/apt/lists/*
 RUN test "${#SOURCE_REVISION}" -eq 40 \
     && git init \
     && git fetch --depth=1 https://github.com/AwanTech095/SolarCast.git "$SOURCE_REVISION" \
     && git checkout --detach FETCH_HEAD \
     && test "$(git rev-parse HEAD)" = "$SOURCE_REVISION"
-RUN python -m pip install --no-cache-dir -r requirements-ci.txt \
-    && python -m venv /opt/dvc \
-    && /opt/dvc/bin/python -m pip install --no-cache-dir -r requirements-dvc.txt
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python -m pip install -r requirements-ci.txt
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python -m venv /opt/dvc \
+    && /opt/dvc/bin/python -m pip install -r requirements-dvc.txt

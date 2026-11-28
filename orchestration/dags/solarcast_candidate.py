@@ -1,6 +1,8 @@
 """Airflow 3 DAG for manually submitting and tracking a Kubeflow candidate run."""
 
 import os
+import subprocess
+import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -29,35 +31,32 @@ def solarcast_candidate() -> None:
 
     @task(retries=0)
     def submit(settings: dict[str, str]) -> str:
-        from kfp import Client
-
-        client = Client(
-            host=settings["SOLARCAST_KFP_HOST"], namespace=settings["SOLARCAST_KFP_NAMESPACE"],
-            existing_token=os.environ.get("SOLARCAST_KFP_TOKEN"),
-        )
         name = f"solarcast-{get_current_context()['run_id']}"
-        run = client.create_run_from_pipeline_package(
-            settings["SOLARCAST_PIPELINE_PACKAGE"], arguments={}, run_name=name,
-            experiment_name="SolarCast", namespace=settings["SOLARCAST_KFP_NAMESPACE"],
+        run = subprocess.run(
+            kfp_command("submit", name), env={**os.environ, **settings},
+            stdout=subprocess.PIPE, text=True, check=True,
         )
-        print(f"Kubeflow run ID: {run.run_id}")
-        return run.run_id
+        run_id = run.stdout.strip()
+        if not run_id:
+            raise RuntimeError("Kubeflow did not return a run ID.")
+        print(f"Kubeflow run ID: {run_id}")
+        return run_id
 
     @task(execution_timeout=timedelta(hours=3))
-    def wait_for_completion(settings: dict[str, str], run_id: str) -> None:
-        from kfp import Client
-
-        client = Client(
-            host=settings["SOLARCAST_KFP_HOST"], namespace=settings["SOLARCAST_KFP_NAMESPACE"],
-            existing_token=os.environ.get("SOLARCAST_KFP_TOKEN"),
-        )
-        run = client.wait_for_run_completion(run_id, timeout=10_200, sleep_duration=30)
-        if run.state != "SUCCEEDED":
-            raise RuntimeError(f"Kubeflow run {run_id} ended in {run.state}")
-        print(f"See Kubeflow run {run_id} for the eligibility output and gate evidence.")
+    def wait_for_completion(settings: dict[str, str], kfp_run_id: str) -> None:
+        subprocess.run(kfp_command("wait", kfp_run_id), env={**os.environ, **settings}, check=True)
+        print(f"See Kubeflow run {kfp_run_id} for the eligibility output and gate evidence.")
 
     settings = check_settings()
     wait_for_completion(settings, submit(settings))
+
+
+def kfp_command(action: str, identifier: str) -> list[str]:
+    """Resolve the dedicated SDK executable and client script."""
+    client = os.environ.get("SOLARCAST_KFP_CLIENT_SCRIPT")
+    if not client or not Path(client).is_file():
+        raise FileNotFoundError("Set SOLARCAST_KFP_CLIENT_SCRIPT to the mounted KFP client script.")
+    return [os.environ.get("SOLARCAST_KFP_PYTHON", sys.executable), client, action, identifier]
 
 
 candidate_dag = solarcast_candidate()
