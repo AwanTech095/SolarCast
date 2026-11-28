@@ -103,6 +103,8 @@ Out-of-fold validation residuals ($N=13,950$ daylight hours across folds 1, 2, a
 
 E1 was evaluated **strictly once** on the held-out test partition (2022-10-17 01:00:00 to 2023-11-09 23:00:00 UTC, $N=9,273$ total hours, $N=4,601$ daylight hours).
 
+> **Final Test Partition Disclosure**: The final test partition (2022-10-17..2023-11-09) was read a second time for E1 as a separately disclosed secondary analysis of a different model, after F1's selection. No F1 decision depends on it, and E1 results must not be used to change F1.
+
 ### 5.1 Test Performance Metrics
 
 | Evaluation Subset | Sample Count ($N$) | Daylight MAE (kWh) | Capacity-Norm MAE | Daylight RMSE (kWh) | Mean Residual (kWh) |
