@@ -37,8 +37,25 @@ def compile_pipeline(image: str, output: str) -> None:
                   "--eligibility", eligible],
         )
 
+    @dsl.container_component
+    def release(snapshot: dsl.Input[dsl.Dataset], candidate: dsl.Input[dsl.Artifact],
+                result: dsl.Output[dsl.Artifact]) -> dsl.ContainerSpec:
+        return dsl.ContainerSpec(
+            image=image, command=["python", "-m", "orchestration.stages", "release"],
+            args=["--inputs", snapshot.path, "--candidate", candidate.path,
+                  "--output", result.path],
+        )
+
+    @dsl.container_component
+    def promote(release_result: dsl.Input[dsl.Artifact],
+                promotion: dsl.Output[dsl.Artifact]) -> dsl.ContainerSpec:
+        return dsl.ContainerSpec(
+            image=image, command=["python", "-m", "orchestration.stages", "promote"],
+            args=["--release", release_result.path, "--output", promotion.path],
+        )
+
     @dsl.pipeline(name="solarcast-historical-candidate")
-    def pipeline() -> bool:
+    def pipeline(promote_to_champion: bool = False) -> bool:
         restored = restore().set_caching_options(False)
         kubernetes.use_secret_as_env(
             restored, secret_name="solarcast-dvc",
@@ -54,6 +71,24 @@ def compile_pipeline(image: str, output: str) -> None:
                                "token": "MLFLOW_TRACKING_PASSWORD"},
         )
         checked = verify(candidate=trained.outputs["candidate"]).set_caching_options(False)
+        with dsl.If(checked.outputs["eligible"] == True, name="candidate-eligible"):  # noqa: E712
+            released = release(snapshot=restored.outputs["snapshot"],
+                               candidate=trained.outputs["candidate"]).set_caching_options(False)
+            released.set_env_variable("MLFLOW_TRACKING_URI", TRACKING_URI)
+            kubernetes.use_secret_as_env(
+                released, secret_name="solarcast-mlflow",
+                secret_key_to_env={"username": "MLFLOW_TRACKING_USERNAME",
+                                   "token": "MLFLOW_TRACKING_PASSWORD"},
+            )
+            with dsl.If(promote_to_champion == True, name="promotion-requested"):  # noqa: E712
+                promoted = promote(release_result=released.outputs["result"])
+                promoted.set_caching_options(False)
+                promoted.set_env_variable("MLFLOW_TRACKING_URI", TRACKING_URI)
+                kubernetes.use_secret_as_env(
+                    promoted, secret_name="solarcast-mlflow",
+                    secret_key_to_env={"username": "MLFLOW_TRACKING_USERNAME",
+                                       "token": "MLFLOW_TRACKING_PASSWORD"},
+                )
         return checked.outputs["eligible"]
 
     compiler.Compiler().compile(pipeline, output)

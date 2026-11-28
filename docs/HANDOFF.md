@@ -24,6 +24,7 @@ Known spec quirk: the example repo tree mentions FastAPI, but the endpoint secti
 | M2.5 | Airflow to Kubeflow candidate workflow | Demo verified | Airflow and KFP run succeeded, with eligible candidate and MLflow tracking. |
 | M2.6a | Candidate-bound deviation calibration | Done for the demonstrated candidate | Saved-model gate passed; dev-only calibration was generated and uploaded to its MLflow run. Registration and promotion remain. |
 | M2.6b | Candidate registration | Verified on shared registry | `solarcast-f1` version 1 in DagsHub identifies the exact run, bundle and calibration. Promotion remains a separate step. |
+| M2.6c | Gated registration and promotion pipeline | In progress | Graph compiles and shared promotion succeeded; updated graph needs a fresh Kubernetes run. |
 | M1.review | Independent Member 2 integration acceptance | In progress | R1–R7 addressed. R8 weather availability assumptions and environment/service verification remain. |
 | M1.clearsky-scale | P95 provenance (R7) | Done (tests pass) | New candidates freeze a scale from the first development training prefix and persist its configuration and sample window. Historical holdout exposure is disclosed in the model card. |
 | M1.raw-validation | Raw meter quarantine (R6) | Done (tests pass) | Invalid values and timestamps quarantine before aggregation. Original power text is available as raw_power. Core suite 217 passed, 1 skipped, 1 deselected. |
@@ -140,8 +141,8 @@ receipt, transfers only the three trainer input Parquets, builds features within
 training, and passes the exact saved candidate directory to the development gate.
 The gate exports a JSON artifact and a Boolean. False means policy rejection.
 An exception means a failed stage. KFP run success means the stages executed,
-so consumers must use the Boolean for eligibility. Candidate registration and
-promotion are deferred to the release workflow in step 6.
+so consumers must use the Boolean for eligibility. The release branch calibrates
+and registers eligible candidates. `promote_to_champion` defaults to false.
 
 From the repository root, with Docker running and a registry available:
 
@@ -213,6 +214,16 @@ in that MLflow run contains the thresholds, summary and validation residuals.
 All three files were downloaded back and matched by SHA-256. The local copies
 are under `tmp/release_candidate` and `tmp/release_calibration` and are temporary.
 Calibration did not register the candidate or approve deployment.
+
+Subsequently, the verified shared candidate `solarcast-f1` version 1 was
+promoted to the DagsHub registry's `champion` alias. The promotion command
+rechecked the candidate, matching calibration and expected version, and read
+the alias back. The automated pipeline change has not yet been run in Kubernetes.
+To explicitly request promotion when triggering the DAG, use configuration
+`{"promote_to_champion": true}`. Normal DAG runs register eligible candidates
+without changing the champion. Promotion changes registry metadata; Member 3's
+serving integration still needs to retrieve and use the selected bundle and
+its calibration. Do not run concurrent promotions.
 
 The shared DagsHub registry now contains `solarcast-f1` version `1`, from run
 `a56d326ab88a43ddacb304c6a25b4c85`. The version points to the run's `bundle`

@@ -8,7 +8,7 @@ import pytest
 import yaml
 from test_candidate_artifacts import write_candidate
 
-from orchestration.register_candidate import register_candidate
+from orchestration.register_candidate import promote_candidate, register_candidate
 
 
 def test_registration_checks_and_reuses_exact_evidence(tmp_path: Path, monkeypatch) -> None:
@@ -50,6 +50,12 @@ def test_registration_checks_and_reuses_exact_evidence(tmp_path: Path, monkeypat
         mlflow.log_artifact(str(evaluation_path), "evaluation")
         mlflow.log_artifact(str(calibration), "calibration")
     assert register_candidate(run.info.run_id, "calibration", "test-model") == "1"
+    assert register_candidate(run.info.run_id, "calibration", "test-model") == "1"
+    with pytest.raises(ValueError, match="differs"):
+        promote_candidate(run.info.run_id, "calibration", "test-model", "2")
+    assert promote_candidate(run.info.run_id, "calibration", "test-model", "1") == "1"
+    resolved = mlflow.tracking.MlflowClient().get_model_version_by_alias("test-model", "champion")
+    assert str(resolved.version) == "1"
     assert register_candidate(run.info.run_id, "calibration", "test-model") == "1"
     calibration.write_text(yaml.safe_dump({
         "provenance": {"method": "cloned_bundle_expanding_dev_folds",

@@ -31,9 +31,16 @@ def solarcast_candidate() -> None:
 
     @task(retries=0)
     def submit(settings: dict[str, str]) -> str:
-        name = f"solarcast-{get_current_context()['run_id']}"
+        context = get_current_context()
+        name = f"solarcast-{context['run_id']}"
+        promote = context["dag_run"].conf.get("promote_to_champion", False)
+        if not isinstance(promote, bool):
+            raise ValueError("promote_to_champion must be a Boolean")
+        command = kfp_command("submit", name)
+        if promote:
+            command.append("--promote")
         run = subprocess.run(
-            kfp_command("submit", name), env={**os.environ, **settings},
+            command, env={**os.environ, **settings},
             stdout=subprocess.PIPE, text=True, check=True,
         )
         run_id = run.stdout.strip()

@@ -62,8 +62,11 @@ def register_candidate(run_id: str, calibration: str, model_name: str) -> str:
         for version in client.search_model_versions(f"name = '{model_name}'"):
             if (version.run_id == run_id
                     and version.tags.get("candidate_id") == tags["candidate_id"]):
-                if any(version.tags.get(key) != value for key, value in tags.items()):
+                if any(version.tags.get(key) != value for key, value in tags.items()
+                       if key != "deployment_approved"):
                     raise ValueError("Existing registry version has conflicting evidence")
+                if version.tags.get("deployment_approved") not in {"true", "false"}:
+                    raise ValueError("Existing registry version has invalid approval state")
                 return str(version.version)
         try:
             client.get_registered_model(model_name)
@@ -75,6 +78,20 @@ def register_candidate(run_id: str, calibration: str, model_name: str) -> str:
             name=model_name, source=f"runs:/{run_id}/bundle", run_id=run_id, tags=tags,
         )
         return str(version.version)
+
+
+def promote_candidate(run_id: str, calibration: str, model_name: str, expected_version: str) -> str:
+    """Recheck the registered bundle and calibration before moving the champion alias."""
+    version = register_candidate(run_id, calibration, model_name)
+    if version != expected_version:
+        raise ValueError("Registered version differs from release artifact")
+    client = MlflowClient()
+    client.set_model_version_tag(model_name, version, "deployment_approved", "true")
+    client.set_registered_model_alias(model_name, "champion", version)
+    resolved = client.get_model_version_by_alias(model_name, "champion")
+    if str(resolved.version) != version:
+        raise RuntimeError("Champion alias does not resolve to the verified version")
+    return version
 
 
 def main() -> None:

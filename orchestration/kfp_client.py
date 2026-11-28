@@ -13,6 +13,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["submit", "wait"])
     parser.add_argument("identifier", help="Run name for submit or run ID for wait")
+    parser.add_argument("--promote", action="store_true")
     args = parser.parse_args()
     namespace = os.environ["SOLARCAST_KFP_NAMESPACE"]
     with contextlib.redirect_stdout(sys.stderr):
@@ -23,7 +24,8 @@ def main() -> None:
         )
         if args.action == "submit":
             submitted = client.create_run_from_pipeline_package(
-                os.environ["SOLARCAST_PIPELINE_PACKAGE"], arguments={},
+                os.environ["SOLARCAST_PIPELINE_PACKAGE"],
+                arguments={"promote_to_champion": args.promote},
                 run_name=args.identifier, experiment_name="SolarCast", namespace=namespace,
             )
         else:

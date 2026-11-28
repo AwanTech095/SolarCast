@@ -10,6 +10,7 @@ from orchestration.stages import (
     INPUTS,
     TARGETS,
     TRACKING_URI,
+    release_candidate,
     restore_snapshot,
     train_candidate,
     verify_candidate,
@@ -79,3 +80,20 @@ def test_manifest_cannot_escape_artifact_directory(tmp_path):
     (tmp_path / "candidate_path.txt").write_text("../outside.json", encoding="utf-8")
     with pytest.raises(ValueError):
         verify_candidate(tmp_path, tmp_path / "gate", tmp_path / "decision")
+
+
+def test_release_rejects_failed_candidate_before_calibration(tmp_path, monkeypatch):
+    """A failed gate cannot start calibration or registry operations."""
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", TRACKING_URI)
+    candidate = tmp_path / "candidate"
+    candidate.mkdir()
+    (candidate / "candidate_path.txt").write_text("manifest.json", encoding="utf-8")
+    with (
+        patch("src.models.candidates.evaluate_candidate_artifact", return_value={
+            "eligible": False,
+        }),
+        patch("orchestration.register_candidate.register_candidate") as register,
+        pytest.raises(ValueError, match="did not pass"),
+    ):
+        release_candidate(tmp_path / "inputs", candidate, tmp_path / "out")
+    register.assert_not_called()
