@@ -22,6 +22,8 @@ Known spec quirk: the example repo tree mentions FastAPI, but the endpoint secti
 | M2.3 | GitHub Actions CI | Done | Hosted lint, fixture tests, DagsHub restore, checksum verification and model contract tests passed on Python 3.11 in run `45988516079`. |
 | M2.4 | Shared MLflow tracking | Done | DagsHub run `cf85d30ae5ce4de3913ce7fd36c7e033` round-tripped its metrics, provenance and six evidence files. |
 | M2.5 | Airflow to Kubeflow candidate workflow | Demo verified | Airflow and KFP run succeeded, with eligible candidate and MLflow tracking. |
+| M2.6a | Candidate-bound deviation calibration | Done for the demonstrated candidate | Saved-model gate passed; dev-only calibration was generated and uploaded to its MLflow run. Registration and promotion remain. |
+| M2.6b | Candidate registration | Verified on shared registry | `solarcast-f1` version 1 in DagsHub identifies the exact run, bundle and calibration. Promotion remains a separate step. |
 | M1.review | Independent Member 2 integration acceptance | In progress | R1–R7 addressed. R8 weather availability assumptions and environment/service verification remain. |
 | M1.clearsky-scale | P95 provenance (R7) | Done (tests pass) | New candidates freeze a scale from the first development training prefix and persist its configuration and sample window. Historical holdout exposure is disclosed in the model card. |
 | M1.raw-validation | Raw meter quarantine (R6) | Done (tests pass) | Invalid values and timestamps quarantine before aggregation. Original power text is available as raw_power. Core suite 217 passed, 1 skipped, 1 deselected. |
@@ -200,6 +202,40 @@ renamed to `kfp_run_id`. The corrected Airflow run
 `592d7e84-b72c-4416-a0ae-a628e109679f` succeeded and verification reported the
 candidate eligible. Selected model MLflow run `a56d326ab88a43ddacb304c6a25b4c85`.
 The Airflow database is ephemeral.
+
+Candidate `28332c7e3d1c416aafba3511ab814f4a` was downloaded from MLflow run
+`a56d326ab88a43ddacb304c6a25b4c85` and the saved candidate was re-evaluated as
+eligible. The existing feature table had a different frozen configuration, so a
+new table was generated from the bundle's own configuration. Dev-only OOF
+calibration completed and its bundle hash matched the downloaded model. The
+`deviation_calibration_732ddf66b10e4f75b85a437fd2232610` artifact directory
+in that MLflow run contains the thresholds, summary and validation residuals.
+All three files were downloaded back and matched by SHA-256. The local copies
+are under `tmp/release_candidate` and `tmp/release_calibration` and are temporary.
+Calibration did not register the candidate or approve deployment.
+
+The shared DagsHub registry now contains `solarcast-f1` version `1`, from run
+`a56d326ab88a43ddacb304c6a25b4c85`. The version points to the run's `bundle`
+artifact directory and has tags for candidate identity, bundle hash, threshold
+artifact path and hash, and `deployment_approved=false`. This version number is
+specific to the DagsHub registry. Repeating registration sequentially returned
+version 1. Avoid concurrent registration of the same candidate because the MLflow
+registry search and creation are separate operations. The registry source is a
+SolarCast joblib bundle directory; load it with `src.models.bundle.load_bundle`.
+
+With DagsHub MLflow credentials in the current PowerShell session, run:
+
+```powershell
+$env:MLFLOW_TRACKING_URI = 'https://dagshub.com/AwanTech095/SolarCast.mlflow'
+.\tmp\review_env\Scripts\python -m orchestration.register_candidate --run-id a56d326ab88a43ddacb304c6a25b4c85 --calibration deviation_calibration_732ddf66b10e4f75b85a437fd2232610
+.\tmp\review_env\Scripts\python -m pytest -q tests/test_register_candidate.py
+```
+
+```powershell
+.\tmp\review_env\Scripts\python -c "from src.models.bundle import load_bundle; from src.features.build_feature_table import generate_feature_table; b=load_bundle('tmp/release_candidate/candidate/bundle.joblib'); generate_feature_table(output_path='tmp/release_candidate/features.parquet', config=b.feature_config)"
+.\tmp\review_env\Scripts\python -m src.models.deviation --calibrate --bundle tmp/release_candidate/candidate/bundle.joblib --features tmp/release_candidate/features.parquet --reports-dir tmp/release_calibration
+.\tmp\review_env\Scripts\python -m pytest -q tests/test_deviation_workflow.py
+```
 
 Use the Docker Desktop Linux engine, a dedicated `kind` cluster named `solarcast`,
 and the KFP standalone installation with its bundled artifact store. Use a
