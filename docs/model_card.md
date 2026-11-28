@@ -133,8 +133,9 @@ The model uses **Feature Set B** (29 features), defined in `configs/feature_sche
 3. **Single Site Calibration**:
    - Trained exclusively on PVDAQ Site 2107 in Arbuckle, CA (Sacramento Valley). Direct transfer to coastal marine layer or high-elevation microclimates requires site-specific recalibration.
 4. **Final Test Safeguard & Reproducibility**:
-   - The 20% final test set was opened exactly once on November 23, 2026 under strict audit logging (`reports/final_test_audit.json`).
+   - The 20% final test set was opened for F1 on November 23, 2026 under strict audit logging (`reports/final_test_audit.json`).
    - No models were selected or tuned on test results; all estimators were fit strictly on the Train/Dev partition.
+   - **Secondary E1 Disclosure**: The final test partition (2022-10-17..2023-11-09) was read a second time for E1 as a separately disclosed secondary analysis of a different model, after F1's selection. No F1 decision depends on it, and E1 results must not be used to change F1.
 5. **Clear-Sky Scaling Constant (P95 Ratio)**:
    - The clear-sky scaling constant ($P_{95} = 1.330944\text{ kWh}/(\text{W/m}^2)$) used in `configs/features.yaml` to scale `clearsky_ghi_target_wm2` into `clearsky_energy_target_kwh` may have been computed on the full dataset rather than strictly within training folds.
    - In the baseline champion (`ClearSky15mPersistence`), the scaling factor $P_{95}$ cancels out algebraically in the ratio $\frac{\text{clearsky\_energy\_target}}{\text{clearsky\_energy\_15}} = \frac{\text{GHI}_{\text{target}} \times P_{95}}{\text{GHI}_{15} \times P_{95}} = \frac{\text{GHI}_{\text{target}}}{\text{GHI}_{15}}$.

@@ -18,6 +18,8 @@ This document reports the official, one-time final evaluation of SolarCast Mode 
 ### Critical Integrity & Governance Statement
 > **No model was selected, tuned, or modified based on these evaluation results.**  
 > All feature definitions (configs/feature_schema.json v1.1.0), hyperparameter search spaces, trained estimators, and champion model selection (`HistGradientBoosting_Set_B`) were established, frozen, and committed exclusively on the 80% Train/Dev development partition (2018-07-12 to 2022-10-17 UTC) prior to opening this test set. The models evaluated were fitted strictly on the Train/Dev partition; no test rows were ever included in model fitting.
+>
+> **Secondary Analysis Disclosure (Mode E1)**: The final test partition (2022-10-17..2023-11-09) was read a second time for E1 as a separately disclosed secondary analysis of a different model, after F1's selection. No F1 decision depends on it, and E1 results must not be used to change F1.
 
 ### Key Evaluation Findings
 1. **Winning Model Confirmation**: The pre-selected champion model **`HistGradientBoosting_Set_B`** (Feature Set B, 29 features with NOAA HRRR numerical weather predictions) decisively confirmed its superiority on the final test partition:

@@ -1,0 +1,168 @@
+{
+  "evaluation_timestamp_utc": "2026-11-24T16:38:53.710284+00:00",
+  "model_type": "solarcast-e1",
+  "model_role": "retrospective_expected_output_benchmark",
+  "is_forecast": false,
+  "disclosure": "Separate, secondary retrospective analysis on the held-out test partition. Evaluated strictly once without tuning or reselection.",
+  "test_window": {
+    "start_utc": "2022-10-17 01:00:00+00:00",
+    "end_utc": "2023-11-09 23:00:00+00:00",
+    "total_hours": 9273
+  },
+  "metrics": {
+    "primary_daylight": {
+      "sample_count": 4387,
+      "mae_kwh": 54.8577,
+      "rmse_kwh": 74.7897,
+      "capacity_norm_mae": 0.0614,
+      "capacity_norm_mae_pct": 6.14,
+      "mean_residual_kwh": 13.8264
+    },
+    "all_daylight": {
+      "sample_count": 4601,
+      "mae_kwh": 55.9972,
+      "rmse_kwh": 76.2559,
+      "capacity_norm_mae": 0.0627,
+      "capacity_norm_mae_pct": 6.27,
+      "mean_residual_kwh": 15.2935
+    },
+    "all_hour": {
+      "sample_count": 9273,
+      "mae_kwh": 27.8484,
+      "rmse_kwh": 53.7172,
+      "capacity_norm_mae": 0.0312,
+      "capacity_norm_mae_pct": 3.12,
+      "mean_residual_kwh": 7.6524
+    }
+  },
+  "by_irradiance_bin": {
+    "low_irradiance": {
+      "sample_count": 1681,
+      "mae_kwh": 31.91,
+      "capacity_norm_mae_pct": 3.57,
+      "rmse_kwh": 51.98,
+      "mean_residual_kwh": 6.69
+    },
+    "medium_irradiance": {
+      "sample_count": 1583,
+      "mae_kwh": 70.49,
+      "capacity_norm_mae_pct": 7.89,
+      "rmse_kwh": 90.26,
+      "mean_residual_kwh": 22.18
+    },
+    "high_irradiance": {
+      "sample_count": 1337,
+      "mae_kwh": 69.13,
+      "capacity_norm_mae_pct": 7.74,
+      "rmse_kwh": 83.48,
+      "mean_residual_kwh": 17.95
+    }
+  },
+  "by_month": {
+    "2022-10": {
+      "daylight_hours": 155,
+      "daylight_mae_kwh": 47.48,
+      "daylight_rmse_kwh": 57.07,
+      "capacity_norm_mae_pct": 5.32
+    },
+    "2022-11": {
+      "daylight_hours": 297,
+      "daylight_mae_kwh": 59.07,
+      "daylight_rmse_kwh": 85.01,
+      "capacity_norm_mae_pct": 6.61
+    },
+    "2022-12": {
+      "daylight_hours": 294,
+      "daylight_mae_kwh": 54.86,
+      "daylight_rmse_kwh": 80.8,
+      "capacity_norm_mae_pct": 6.14
+    },
+    "2023-01": {
+      "daylight_hours": 294,
+      "daylight_mae_kwh": 46.16,
+      "daylight_rmse_kwh": 63.45,
+      "capacity_norm_mae_pct": 5.17
+    },
+    "2023-02": {
+      "daylight_hours": 302,
+      "daylight_mae_kwh": 53.9,
+      "daylight_rmse_kwh": 78.63,
+      "capacity_norm_mae_pct": 6.04
+    },
+    "2023-03": {
+      "daylight_hours": 339,
+      "daylight_mae_kwh": 74.7,
+      "daylight_rmse_kwh": 98.23,
+      "capacity_norm_mae_pct": 8.36
+    },
+    "2023-04": {
+      "daylight_hours": 395,
+      "daylight_mae_kwh": 53.44,
+      "daylight_rmse_kwh": 71.92,
+      "capacity_norm_mae_pct": 5.98
+    },
+    "2023-05": {
+      "daylight_hours": 420,
+      "daylight_mae_kwh": 48.76,
+      "daylight_rmse_kwh": 66.7,
+      "capacity_norm_mae_pct": 5.46
+    },
+    "2023-06": {
+      "daylight_hours": 437,
+      "daylight_mae_kwh": 54.81,
+      "daylight_rmse_kwh": 71.57,
+      "capacity_norm_mae_pct": 6.14
+    },
+    "2023-07": {
+      "daylight_hours": 447,
+      "daylight_mae_kwh": 65.44,
+      "daylight_rmse_kwh": 86.38,
+      "capacity_norm_mae_pct": 7.33
+    },
+    "2023-08": {
+      "daylight_hours": 421,
+      "daylight_mae_kwh": 63.87,
+      "daylight_rmse_kwh": 78.29,
+      "capacity_norm_mae_pct": 7.15
+    },
+    "2023-09": {
+      "daylight_hours": 365,
+      "daylight_mae_kwh": 54.29,
+      "daylight_rmse_kwh": 74.35,
+      "capacity_norm_mae_pct": 6.08
+    },
+    "2023-10": {
+      "daylight_hours": 345,
+      "daylight_mae_kwh": 42.6,
+      "daylight_rmse_kwh": 60.63,
+      "capacity_norm_mae_pct": 4.77
+    },
+    "2023-11": {
+      "daylight_hours": 90,
+      "daylight_mae_kwh": 58.34,
+      "daylight_rmse_kwh": 75.27,
+      "capacity_norm_mae_pct": 6.53
+    }
+  },
+  "comparison_with_f1_and_baseline": {
+    "primary_daylight": {
+      "sample_count": 4387,
+      "e1_expected_output_mae_kwh": 54.8577,
+      "f1_hgb_forecast_mae_kwh": 32.6863,
+      "baseline_clear_sky_15m_mae_kwh": 43.4825,
+      "caveat": "E1 is a weather-adjusted expected-output benchmark using observed NASA weather with zero plant telemetry lags. F1 is an operational advance forecast using HRRR NWP forecasts + 15-minute plant telemetry lags (which provide short-term persistence). They serve fundamentally different operational functions and must NOT be ranked as competing forecasters."
+    },
+    "all_daylight": {
+      "sample_count": 4601,
+      "e1_expected_output_mae_kwh": 55.9972,
+      "f1_hgb_forecast_mae_kwh": 33.4762,
+      "baseline_clear_sky_15m_mae_kwh": 44.2369
+    },
+    "all_hour": {
+      "sample_count": 9273,
+      "e1_expected_output_mae_kwh": 27.8484,
+      "f1_hgb_forecast_mae_kwh": 16.6741,
+      "baseline_clear_sky_15m_mae_kwh": 22.0133
+    }
+  }
+}
