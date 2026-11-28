@@ -3,8 +3,13 @@
 **Author:** Member 1 (Data, Features, Feast, Models, MLflow)  
 **Target Audience:** Member 3 (Flask API, Serving Deployment, Replica Scaling, Logging & Monitoring)  
 **Model Name:** `solarcast-f1` (Version `1.1.0`, Feature Set B)  
-**Schema Versions:** Feature Schema `1.1.0`, Alert Event Schema `1.0.0`  
-**Repository Branch:** `m1/handoff-docs`
+**Schema Versions:** Feature Schema `1.1.0`, Alert Event Schema `1.1.0`
+**Repository Branch:** `main` (PR #17 merged @ `de265a9`)
+
+> **Integration Status & Open Blockers (as of 2026-11-29):**
+> - **Implemented by Member 1:** Champion bundle (`models/solarcast_f1_bundle.joblib`, `src/models/bundle.py`), shared feature builder (`src/features/preprocessing.py`), Feast offline/online provider (`src/features/feast_provider.py`, `feature_store/`), contract samples (`docs/samples/predict_requests.json`, `docs/samples/predict_responses.json`), and alert/monitoring schemas (`configs/alert_event_schema.json` v1.1.0, `src/models/deviation.py`, `src/models/drift.py`, `src/models/performance_monitor.py`).
+> - **Open for Member 3 (not yet in repository):** Flask serving API (`src/serving/`), Docker/Compose (`docker/`), Kubernetes manifests (`k8s/`), AWS deployment (`infra/`), and Prometheus/Grafana dashboards (`monitoring/`). None of these are implemented yet; Flask is the required serving API.
+> - **Open Blockers:** Shared MLflow server and DVC remote are not yet configured by Member 2; multi-replica serving requires a read-only SQLite snapshot (`online_store_snapshot.db`) or Redis/Postgres backend.
 
 ---
 
