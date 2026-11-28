@@ -11,8 +11,8 @@
 - **E1 is NOT a forecast**: It cannot run ahead of the target hour. In production, NASA POWER hourly products update with a 2 to 7-day latency.
 - **Residual Convention**: Residuals are calculated as:
   $$\text{Residual} = \text{Actual} - \text{Expected} = y - \hat{y}_{E1}$$
-  - $\text{Residual} < 0$: Underproduction (potential equipment fault, inverter trip, or soiling).
-  - $\text{Residual} > 0$: Overproduction (or sensor anomaly / unmodeled reflection).
+  - $\text{Residual} < 0$: Underproduction (hypothesis, not tested: potential equipment fault, inverter trip, or soiling).
+  - $\text{Residual} > 0$: Overproduction (hypothesis, not tested: sensor anomaly or unmodeled reflection).
 
 ---
 
@@ -152,8 +152,8 @@ The table below contrasts E1 with the F1 Champion (HistGradientBoosting Set B) a
 In meteorological modeling, observed weather models typically outperform forecast models. Here, however, **F1 achieves substantially lower daylight MAE (32.69 kWh vs 54.86 kWh)**. 
 
 The physical reason is **plant telemetry autoregression**:
-1. F1 utilizes high-frequency inverter telemetry from 15 minutes prior to the target hour (`power_kw_lag_0m`, feature importance $+144.1\text{ kWh}$). This persistence feature directly captures the physical operating state of the plant (inverter availability, panel soiling, tracker orientation, micro-scale cloud shadow).
-2. E1 uses **zero plant production history**. It models purely the theoretical weather-to-power transfer function from satellite observations. Satellite grid resolution (~0.5° latitude/longitude) cannot resolve localized ground cloud dynamics with the precision of a physical plant inverter.
+1. F1 utilizes high-frequency inverter telemetry from 15 minutes prior to the target hour (`power_kw_lag_0m`, feature importance $+144.1\text{ kWh}$). This persistence feature reflects recent plant output, which may capture the current operating state (hypothesis, not tested: e.g., inverter availability, panel soiling, or local shading).
+2. E1 uses **zero plant production history**. It models purely the weather-to-power transfer function from NASA POWER satellite-derived observations without local ground telemetry (which may miss localized ground cloud dynamics; hypothesis, not tested).
 3. Therefore, **E1 and F1 must never be ranked as competing forecasters**. E1 is an expected-output baseline (what the plant *should* produce), while F1 is an operational dispatch forecast.
 
 ---
@@ -162,19 +162,23 @@ The physical reason is **plant telemetry autoregression**:
 
 Both detectors were evaluated under identical synthetic injection scenarios (seed 42, 20 episodes each, $\ge 12\text{h}$ separation) and natural historical outage episodes:
 
-| Benchmark Scenario | E1 Expected-Output Detector | F1 Forecast Deviation Detector | Winner & Failure Mode Rationale |
+| Benchmark Scenario | E1 Expected-Output Detector | F1 Forecast Deviation Detector | Side-by-Side Comparison & Mechanism Notes |
 | :--- | :---: | :---: | :--- |
-| **Injected Bad Value (1,500 kWh for 2h)** | **100.0%** (delay 1.0h) | 90.0% (delay 1.0h) | **E1 Wins**: 1,500 kWh drastically violates E1 bounds across all irradiance bins. |
-| **Natural `SUSPECT_ZERO` Outages (43 episodes)** | **60.47%** (delay 2.0h) | 13.95% (delay 3.0h) | **E1 Wins Decisively**: F1 suffers from *persistence bias* (when plant drops to 0, `lag_0m` collapses the forecast to 0, hiding the fault). E1 sees bright sun and alerts reliably. |
-| **Injected Zero Output (3h)** | 80.0% (delay 1.0h) | **95.0%** (delay 1.0h) | **F1 Wins**: F1 has tighter bounds in lower-sun conditions, flagging 0 output slightly faster. |
-| **Injected 30% Power Drop (4h)** | 0.0% (delay 0.0h) | **60.0%** (delay 1.5h) | **F1 Wins**: E1 bounds in medium sun are wide ($-272.6\text{ kWh}$). A 30% drop (~120–150 kWh) falls inside normal weather variability. |
+| **Injected Bad Value (1,500 kWh for 2h)** | **100.0%** (delay 1.0h) | 90.0% (delay 1.0h) | **E1 100% vs F1 90%**: 1,500 kWh exceeds E1 bounds across all irradiance bins. |
+| **Natural `SUSPECT_ZERO` Outages (43 episodes)** | **60.5%** (60.47%, delay 2.0h) | 14.0% (13.95%, delay 3.0h) | **E1 60.5% vs F1 14.0%**: Plausible mechanism (hypothesis, not tested): F1 persistence bias masks outages when `lag_0m` drops to 0 and pulls the forecast toward 0; this could be tested by evaluating F1 without lag features on the natural cases. |
+| **Injected Zero Output (3h)** | 80.0% (delay 1.0h) | **95.0%** (delay 1.0h) | **E1 80% vs F1 95%**: F1 has tighter bounds in lower-sun conditions. |
+| **Injected 30% Power Drop (4h)** | 0.0% (delay 0.0h) | **60.0%** (delay 1.5h) | **E1 0% vs F1 60%**: E1 bounds in medium sun are wide ($-272.6\text{ kWh}$), so a 30% drop falls inside normal bounds. |
 | **Isolated Single-Hour Drop (1h)** | **100.0% compliance** (0 alerts) | **100.0% compliance** (0 alerts) | **Tied**: Both detectors strictly enforce the 2-hour persistence rule without transient false alarms. |
-| **Unmodified Test False Alert Rate** | 3.69 per 1,000h (17 alerts) | **0.43 per 1,000h** (2 alerts) | **F1 Wins**: Satellite GHI occasionally disagrees with localized ground conditions, causing benign residual spikes. |
+| **Unmodified Test False Alert Rate** | 3.69 per 1,000h (17 alerts) | **0.43 per 1,000h** (2 alerts) | **E1 3.69 vs F1 0.43 per 1,000 valid daylight hours**: E1 has an ~8.6x higher false alert rate on unmodified test hours. |
 
-### Summary of Failure Modes
-1. **Partial Underproduction Blindness (E1 Weakness)**: Because satellite irradiance has wider intrinsic variance without plant telemetry, E1 cannot reliably detect subtle partial deratings ($\le 30\%$).
-2. **Persistence Lag Contamination (F1 Weakness)**: F1's advance forecast is blind to sustained plant shut-downs because its inverter telemetry lag drops to zero and predicts zero generation, masking equipment failures.
-3. **Complementary Engineering Role**: In an enterprise MLOps architecture, **F1** should be used for grid scheduling and immediate 1-hour ahead ramping, while **E1** should run post-hoc in data warehousing to audit sustained plant equipment outages (`SUSPECT_ZERO`).
+### Side-by-Side Trade-Offs (Both Costs)
+Neither detector dominates across all scenarios; each carries distinct operational costs:
+- **False alerts per 1,000 valid daylight hours**: E1 `3.69` vs F1 `0.43` (E1 triggers ~8.6x more false alerts).
+- **Injected 30% drop detection**: E1 `0%` vs F1 `60%` (E1 misses partial 30% underproduction due to wide irradiance-bin bounds).
+- **Natural `SUSPECT_ZERO` detection**: E1 `60.5%` vs F1 `14.0%` (plausible mechanism, hypothesis not tested: F1 persistence bias masks outages; testable by evaluating F1 without lag features on the natural cases).
+- **Injected bad value (1,500 kWh)**: E1 `100%` vs F1 `90%`.
+- **Injected zero output (3h)**: E1 `80%` vs F1 `95%`.
+- **Complementary Engineering Role**: **F1** is suited for operational 1-hour ahead forecasting and detecting partial drops with low false-alert cost, while **E1** provides a retrospective, lag-free expected-output reference with higher false-alert cost.
 
 ---
 
