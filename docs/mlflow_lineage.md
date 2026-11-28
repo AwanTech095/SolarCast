@@ -67,6 +67,7 @@ tag `lineage_added_later_at`.
 | **Deviation Detector** | `cce94db3448e405ab0fee01415e82da1` | `95e0fc0`* | unverified | unverified | unverified | unverified | *Captured in system tags, not user tags. |
 | **Monitoring Replay** | `16ffd7429be642928941e95f932fe8b3` | unverified | unverified | unverified | unverified | unverified | Launched via `-c` CLI; no git commit captured. |
 | **Feast Materialization**| `56f349ec19f64a62917396b79a8e9fa9` | `5cdb428` | unverified | unverified | unverified | unverified | `feast_repo_git_commit` logged; data hashes not logged. |
+| **E1 Expected-Output** | `6fea764103da41fea47216462954721e` | `9d1e062` | `true` | Verified (hourly, qh) | Verified (`8a5c56...`) | Verified (`99591e...`) | Original `e1_expected_output` run logged with `Working Tree Dirty = true`. |
 
 ### Champion Run Working-Tree State
 The champion run recorded git commit `4eb82768058447721fca93a5a41c29333c6acafd` (`fix(features): sanitize out-of-range weather values`).
