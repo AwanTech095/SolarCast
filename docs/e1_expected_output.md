@@ -195,7 +195,7 @@ Neither detector dominates across all scenarios; each carries distinct operation
 
 ## 8. Provenance and Cryptographic Lineage
 
-- **MLflow Tracking**: Experiment `solarcast`, Run Name `e1_expected_output` (original `Run ID: 6fea764103da41fea47216462954721e` on commit `9d1e062` was logged with `Working Tree Dirty = true`).
+- **MLflow Tracking**: Experiment `solarcast`, Run Name `e1_expected_output` (clean re-log `Run ID: 5317a7268b7944a4ad054ff5dcdcde14` on commit `30aaec2` with `git_dirty = false` and identical bundle SHA-256; original `Run ID: 6fea764103da41fea47216462954721e` on commit `9d1e062` was logged with `Working Tree Dirty = true`).
 - **Git Commit**: `9d1e062` (tracked on branch `m1/e1`).
 - **Feature Schema Version**: `1.1.0` (`configs/feature_schema.json`).
 - **Model Bundle**: `models/solarcast_e1_bundle.joblib` (SHA-256 logged in MLflow run tags).
