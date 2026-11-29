@@ -1,0 +1,8 @@
+*
+!requirements-serving.txt
+!src/
+!src/**
+!configs/
+!configs/**
+**/__pycache__/
+**/*.pyc

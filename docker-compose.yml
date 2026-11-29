@@ -1,0 +1,25 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: docker/api.Dockerfile
+    image: solarcast-api:local
+    ports:
+      - "127.0.0.1:15055:8000"
+    environment:
+      SOLARCAST_MODEL_SOURCE: ${SOLARCAST_MODEL_SOURCE:-local}
+      SOLARCAST_BUNDLE_PATH: /models/bundle.joblib
+      SOLARCAST_MODEL_VERSION: ${SOLARCAST_MODEL_VERSION:-}
+      SOLARCAST_DATA_DIR: /data/processed
+      MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-}
+      MLFLOW_TRACKING_USERNAME: ${MLFLOW_TRACKING_USERNAME:-}
+      MLFLOW_TRACKING_PASSWORD: ${MLFLOW_TRACKING_PASSWORD:-}
+    volumes:
+      - type: bind
+        source: ${SOLARCAST_BUNDLE_FILE:-./tmp/api_champion/bundle/bundle.joblib}
+        target: /models/bundle.joblib
+        read_only: true
+      - type: bind
+        source: ./data/processed
+        target: /data/processed
+        read_only: true
