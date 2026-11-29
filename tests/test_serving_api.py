@@ -1,0 +1,94 @@
+"""Exercise replay API requests and the saved-model prediction path."""
+
+from pathlib import Path
+
+import pandas as pd
+import pytest
+from sklearn.dummy import DummyRegressor
+
+from src.models.bundle import ModelBundle, save_bundle
+from src.serving.app import ReplayPredictor, create_app
+
+
+@pytest.fixture
+def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Create a small site-specific model and deterministic replay sources."""
+    estimator = DummyRegressor(strategy="constant", constant=12.0)
+    estimator.fit([[1.0], [2.0]], [12.0, 12.0])
+    bundle = ModelBundle(
+        estimator=estimator, feature_names=["solar_elevation_target_deg"],
+        training_window={}, data_hashes={}, mlflow_run_id="fixture-run",
+        feature_config={"site_id": "2107"},
+    )
+    bundle_path = save_bundle(bundle, tmp_path / "bundle.joblib")
+    hour = pd.Timestamp("2021-06-01T12:00:00Z")
+    for name in ("hourly.parquet", "quarter_hourly.parquet", "hrrr_forecast_features.parquet"):
+        pd.DataFrame({"site_id": ["2107"], "interval_start_utc": [hour]}).to_parquet(
+            tmp_path / name, index=False,
+        )
+
+    def build_features(self, issue_times, **sources):
+        assert self.feature_config == {"site_id": "2107"}
+        assert issue_times == [hour]
+        assert set(sources) == {"hourly_df", "quarter_hourly_df", "weather_df"}
+        return pd.DataFrame({"solar_elevation_target_deg": [30.0], "weather_missing": [1]})
+
+    monkeypatch.setattr(ModelBundle, "build_features", build_features)
+    app = create_app(ReplayPredictor(bundle_path, tmp_path, "fixture-version"))
+    return app.test_client()
+
+
+def test_endpoints_use_saved_model_and_interval(client) -> None:
+    """A valid request builds features and returns the saved model's prediction."""
+    assert client.get("/health").status_code == 200
+    info = client.get("/model-info").get_json()
+    assert info["model_version"] == "fixture-version"
+    assert info["mlflow_run_id"] == "fixture-run"
+    response = client.post("/predict", json={
+        "site_id": "2107", "issue_time_utc": "2021-06-01T12:00:00Z",
+    })
+    assert response.status_code == 200
+    assert response.json["predicted_energy_kwh"] == 12.0
+    assert response.json["interval_end_utc"] == "2021-06-01T13:00:00+00:00"
+    assert response.json["warnings"] == ["weather_missing"]
+
+
+@pytest.mark.parametrize("payload", [
+    {}, {"site_id": "other", "issue_time_utc": "2021-06-01T12:00:00Z"},
+    {"site_id": "2107", "issue_time_utc": "2021-06-01T12:00:00"},
+    {"site_id": "2107", "issue_time_utc": "2021-06-01T12:15:00Z"},
+    {"site_id": "2107", "issue_time_utc": "invalid"},
+    {"site_id": "2107", "issue_time_utc": "2021-06-01T12:00:00+05:00"},
+])
+def test_bad_request_returns_400(client, payload) -> None:
+    assert client.post("/predict", json=payload).status_code == 400
+
+
+def test_missing_hour_and_model_return_503(client, monkeypatch) -> None:
+    assert client.post("/predict", json={
+        "site_id": "2107", "issue_time_utc": "2021-06-01T13:00:00Z",
+    }).status_code == 503
+    monkeypatch.delenv("SOLARCAST_BUNDLE_PATH", raising=False)
+    unavailable = create_app().test_client()
+    assert unavailable.get("/health").status_code == 503
+    assert unavailable.get("/model-info").status_code == 503
+
+
+def test_malformed_json_and_nonfinite_prediction(client, monkeypatch) -> None:
+    assert client.post("/predict", data="{", content_type="application/json").status_code == 400
+    monkeypatch.setattr(ModelBundle, "predict", lambda *_: [float("nan")])
+    assert client.post("/predict", json={
+        "site_id": "2107", "issue_time_utc": "2021-06-01T12:00:00Z",
+    }).status_code == 503
+
+
+def test_mismatched_site_sources_rejected(tmp_path: Path) -> None:
+    estimator = DummyRegressor(strategy="constant", constant=1.0).fit([[1]], [1])
+    bundle = ModelBundle(estimator, ["x"], {}, {}, "test", feature_config={"site_id": "2107"})
+    model = save_bundle(bundle, tmp_path / "bundle.joblib")
+    for name in ("hourly.parquet", "quarter_hourly.parquet", "hrrr_forecast_features.parquet"):
+        pd.DataFrame({"site_id": ["different"], "interval_start_utc": ["2021-01-01Z"]}).to_parquet(
+            tmp_path / name, index=False,
+        )
+    with pytest.raises(ValueError, match="model site"):
+        ReplayPredictor(model, tmp_path, None)

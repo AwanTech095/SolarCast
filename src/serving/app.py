@@ -1,0 +1,137 @@
+"""Flask API for one-site historical solar forecasting replay."""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+import os
+from datetime import timedelta
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+from flask import Flask, jsonify, request
+
+from src.models.bundle import load_bundle
+
+LOGGER = logging.getLogger(__name__)
+
+
+class ReplayPredictor:
+    """Load a model and its site-specific historical sources for replay."""
+
+    def __init__(self, bundle_path: Path, data_dir: Path, version: str | None) -> None:
+        self.bundle = load_bundle(bundle_path)
+        if not self.bundle.feature_config or not self.bundle.feature_config.get("site_id"):
+            raise ValueError("The model bundle must contain its frozen site configuration")
+        self.site_id = str(self.bundle.feature_config["site_id"])
+        self.version = version
+        with bundle_path.open("rb") as stream:
+            self.bundle_sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
+        self.hourly = pd.read_parquet(data_dir / "hourly.parquet")
+        self.quarter_hourly = pd.read_parquet(data_dir / "quarter_hourly.parquet")
+        self.weather = pd.read_parquet(data_dir / "hrrr_forecast_features.parquet")
+        for source in (self.hourly, self.quarter_hourly, self.weather):
+            if "site_id" not in source or not source["site_id"].astype(str).eq(self.site_id).all():
+                raise ValueError("Replay data does not match the model site")
+        self.hours = pd.DatetimeIndex(pd.to_datetime(self.hourly["interval_start_utc"], utc=True))
+        if self.hours.has_duplicates:
+            raise ValueError("Replay source has duplicate site/hour keys")
+
+    def model_info(self) -> dict[str, Any]:
+        """Describe the loaded bundle and its provenance."""
+        return {
+            "model_name": self.bundle.model_name,
+            "model_version": self.version,
+            "mlflow_run_id": self.bundle.mlflow_run_id,
+            "bundle_sha256": self.bundle_sha256,
+            "feature_schema_version": self.bundle.feature_schema_version,
+            "site_id": self.site_id,
+            "mode": "historical_replay",
+        }
+
+    def predict(self, issue_time: pd.Timestamp) -> tuple[float, list[str]]:
+        """Build the exact hour's features and predict from the saved bundle."""
+        if issue_time not in self.hours:
+            raise LookupError("No historical replay interval exists for this hour")
+        features = self.bundle.build_features(
+            [issue_time], hourly_df=self.hourly, quarter_hourly_df=self.quarter_hourly,
+            weather_df=self.weather,
+        )
+        prediction = float(self.bundle.predict(features)[0])
+        if not np.isfinite(prediction):
+            raise ValueError("Model produced a non-finite prediction")
+        row = features.iloc[0]
+        warnings = []
+        if row.get("weather_missing", 0) == 1:
+            warnings.append("weather_missing")
+        if row.get("weather_fallback_used", 0) == 1:
+            warnings.append("weather_fallback_used")
+        if row.get("solar_elevation_target_deg", 1) <= 0:
+            warnings.append("night_forced_zero")
+        return prediction, warnings
+
+
+def create_app(predictor: ReplayPredictor | None = None) -> Flask:
+    """Create the API, reporting unavailable dependencies through health checks."""
+    app = Flask(__name__)
+    if predictor is None:
+        bundle_path = os.environ.get("SOLARCAST_BUNDLE_PATH")
+        try:
+            if not bundle_path:
+                raise ValueError("SOLARCAST_BUNDLE_PATH is not configured")
+            predictor = ReplayPredictor(
+                Path(bundle_path), Path(os.environ.get("SOLARCAST_DATA_DIR", "data/processed")),
+                os.environ.get("SOLARCAST_MODEL_VERSION"),
+            )
+        except (OSError, ValueError, TypeError, KeyError):
+            LOGGER.exception("Could not initialize replay predictor")
+
+    @app.get("/health")
+    def health() -> Any:
+        return (jsonify({"status": "ok"}), 200) if predictor else (
+            jsonify({"status": "unavailable"}), 503
+        )
+
+    @app.get("/model-info")
+    def model_info() -> Any:
+        if predictor is None:
+            return jsonify({"error": "Model is unavailable"}), 503
+        return jsonify(predictor.model_info())
+
+    @app.post("/predict")
+    def predict() -> Any:
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict) or set(payload) != {"site_id", "issue_time_utc"}:
+            return jsonify({"error": "Provide site_id and issue_time_utc"}), 400
+        if (not isinstance(payload["site_id"], str)
+                or not isinstance(payload["issue_time_utc"], str)):
+            return jsonify({"error": "site_id and issue_time_utc must be strings"}), 400
+        try:
+            issue = pd.Timestamp(payload["issue_time_utc"])
+            if pd.isna(issue) or issue.tzinfo is None or issue.utcoffset() != timedelta(0):
+                raise ValueError("UTC timezone required")
+            if issue != issue.floor("h"):
+                raise ValueError("Exact hour required")
+        except (ValueError, TypeError, OverflowError):
+            return jsonify({"error": "issue_time_utc must be an exact UTC hour"}), 400
+        if predictor is None:
+            return jsonify({"error": "Model is unavailable"}), 503
+        if payload["site_id"] != predictor.site_id:
+            return jsonify({"error": "Unknown site_id"}), 400
+        try:
+            energy, warnings = predictor.predict(issue)
+        except LookupError:
+            return jsonify({"error": "Replay features unavailable for this hour"}), 503
+        except (ValueError, KeyError, OSError):
+            LOGGER.exception("Replay prediction failed")
+            return jsonify({"error": "Prediction unavailable"}), 503
+        return jsonify({
+            **predictor.model_info(), "issue_time_utc": issue.isoformat(),
+            "interval_start_utc": issue.isoformat(),
+            "interval_end_utc": (issue + pd.Timedelta(hours=1)).isoformat(),
+            "predicted_energy_kwh": energy, "warnings": warnings,
+        })
+
+    return app

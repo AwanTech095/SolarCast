@@ -134,7 +134,11 @@ SolarCast/
 4. Create a task branch, for example `feature/data-ingestion`, `feature/ml-pipeline` or `feature/flask-api`.
 5. Implement a small change with the relevant tests and documentation, then open a pull request into `main`.
 
-Member 1 dependency installation and smoke-test commands are provided below. DVC remote setup, a configured shared MLflow service and prediction-pipeline run commands remain to be completed. There is currently no runnable prediction application or deployed endpoint.
+Member 1 dependency installation and smoke-test commands are provided below. The
+local Flask historical-replay API and its run instructions are documented in
+[`docs/HANDOFF.md`](docs/HANDOFF.md). Shared DVC and MLflow are configured, and
+the local orchestration demo has been verified. Registry-backed serving, a
+production container and a cloud-hosted endpoint remain to be implemented.
 
 ### First handoff for Member 1
 

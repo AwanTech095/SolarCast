@@ -1,0 +1,1 @@
+"""SolarCast prediction service."""
