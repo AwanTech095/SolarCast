@@ -1,7 +1,7 @@
 # SolarCast: Member 1 Handoff (living document)
 
 **Owner:** Emad (Member 1: Data, features, Feast, models, MLflow). **Review partner:** Member 2.
-**Last updated:** Member 3 forecast persistence foundation.
+**Last updated:** Member 3 feedback adapter (synthetic verification).
 Anyone picking up this package should be able to continue from this file alone.
 
 ## 1. What this project is
@@ -34,6 +34,7 @@ Known spec quirk: the example repo tree mentions FastAPI, but the endpoint secti
 | M3.4 | BentoML historical replay | Verified locally | Built a versioned Bento and served it in Docker with champion v2; health, prediction and invalid site checks passed. |
 | M3.5 | API monitoring | Verified locally | Prometheus scraped API metrics, Grafana provisioned dashboard, and API-down alert fired. |
 | M3.6a | Replay forecast persistence | Done (tests pass) | Optional SQLite forecast ledger, immutable per site/hour/bundle; label joining and deviation monitoring remain. |
+| M3.6b | Forecast/actual feedback adapter | Partial (synthetic tests pass) | Joins ledger, delayed actuals and explicit forecast context through guarded bounded monitor; operational context capture and real replay remain. |
 | M1.review | Independent Member 2 integration acceptance | In progress | R1–R7 addressed. R8 weather availability assumptions and environment/service verification remain. |
 | M1.clearsky-scale | P95 provenance (R7) | Done (tests pass) | New candidates freeze a scale from the first development training prefix and persist its configuration and sample window. Historical holdout exposure is disclosed in the model card. |
 | M1.raw-validation | Raw meter quarantine (R6) | Done (tests pass) | Invalid values and timestamps quarantine before aggregation. Original power text is available as raw_power. Core suite 217 passed, 1 skipped, 1 deselected. |
@@ -140,6 +141,27 @@ report actual results and retain the eligible baseline/champion. Do not promise 
 | MLflow Lineage & Provenance Resolver | `src/models/lineage.py`, `docs/mlflow_lineage.md`, `scripts/resolve_run.py`, `reports/model_registry_status.json` | Built (Resolves runs or champion alias to code commit, dirty status, data/manifest hashes, schema version/hash, bundle hash; reports [OK]/[MISMATCH]/[NOT RECORDED]) |
 
 ## 6. How to run (fill in as built)
+
+### Member 3 step 6b: feedback adapter (synthetic verification)
+
+`src.serving.feedback.evaluate_ledger` joins stored API forecast records to
+explicit actual and forecast-context DataFrames, then invokes the existing
+`monitor_records` workflow. The context requires `site_id`, `interval_start_utc`,
+`forecast_cloud_bin`, and `forecast_available_at_utc`. Actuals require site,
+interval start/end, `target_kwh`, `quality_flag`, `solar_elevation_deg`, and
+`is_daylight`. Context availability is checked against issue time; the timestamp
+must be established from the source, not guessed from a model initialization.
+The calibrated label delay supplies simulated arrival time. The existing monitor
+checks model hash, protected final-test window and training chronology.
+
+```powershell
+.\tmp\review_env\Scripts\python.exe -m pytest tests/test_feedback.py tests/test_deviation_workflow.py -q
+```
+
+This adapter is not yet an end-to-end deployment: the API ledger does not capture
+cloud-bin context, no context provenance has been verified, no real eligible
+post-training replay has been run, and the in-memory alert state is not durable.
+Do not describe this as a live plant feed or a verified real-data alert.
 
 ### Member 3 step 6a: forecast ledger
 
@@ -1287,3 +1309,5 @@ materialization, online query, skew/stale/null tests, feature repo commit in MLf
 - 2026-11-29 (M3.5): Added API counters and latency metrics, Prometheus scrape and API-down rule, and Grafana provisioning. 12 API tests and Ruff passed; Docker runtime confirmed dashboard, prediction counter and firing API-down alert.
 
 - 2026-11-30 (M3.6a): Added opt-in SQLite forecast persistence and failure/idempotency tests; 14 focused tests and Ruff passed. No actual joins or alert integration yet.
+
+- 2026-11-30 (M3.6b): Added bounded ledger/actual/context adapter invoking guarded monitor; 17 synthetic workflow tests passed. Forecast-time context capture and eligible real replay remain.
