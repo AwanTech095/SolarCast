@@ -1,5 +1,9 @@
 # SolarCast: Member 3 Handoff Specification (Model Serving, Feast Online Ingestion & Production APIs)
 
+> **Current handoff:** Start with [Member 2's 29 November handoff](member3_handoff_from_member2.md)
+> for the active branch, promoted model, access requirements and outstanding integration work.
+> This document retains Member 1's detailed interfaces and historical context.
+
 **Author:** Member 1 (Data, Features, Feast, Models, MLflow)  
 **Target Audience:** Member 3 (Flask API, Serving Deployment, Replica Scaling, Logging & Monitoring)  
 **Model Name:** `solarcast-f1` (Version `1.1.0`, Feature Set B)  

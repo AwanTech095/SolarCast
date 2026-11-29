@@ -1,7 +1,7 @@
 # SolarCast: Member 1 Handoff (living document)
 
 **Owner:** Emad (Member 1: Data, features, Feast, models, MLflow). **Review partner:** Member 2.
-**Last updated:** Member 2 step 5, local Airflow and Kubeflow demo setup. Update this file after every task (see AGENTS.md).
+**Last updated:** Member 2 handoff to Member 3, 29 November 2026. Update this file after every task (see AGENTS.md).
 Anyone picking up this package should be able to continue from this file alone.
 
 ## 1. What this project is
@@ -25,6 +25,7 @@ Known spec quirk: the example repo tree mentions FastAPI, but the endpoint secti
 | M2.6a | Candidate-bound deviation calibration | Done for the demonstrated candidate | Saved-model gate passed; dev-only calibration was generated and uploaded to its MLflow run. Registration and promotion remain. |
 | M2.6b | Candidate registration | Verified on shared registry | `solarcast-f1` registry versions identify the exact run, bundle and calibration. |
 | M2.6c | Gated registration and promotion pipeline | Demo verified | Airflow and KFP completed the full graph and promoted the calibrated version 2 as champion. |
+| M2.handoff | Member 3 handoff | Prepared | See `docs/member3_handoff_from_member2.md` for access, champion, verified evidence and outstanding integration work. |
 | M1.review | Independent Member 2 integration acceptance | In progress | R1–R7 addressed. R8 weather availability assumptions and environment/service verification remain. |
 | M1.clearsky-scale | P95 provenance (R7) | Done (tests pass) | New candidates freeze a scale from the first development training prefix and persist its configuration and sample window. Historical holdout exposure is disclosed in the model card. |
 | M1.raw-validation | Raw meter quarantine (R6) | Done (tests pass) | Invalid values and timestamps quarantine before aggregation. Original power text is available as raw_power. Core suite 217 passed, 1 skipped, 1 deselected. |
@@ -131,6 +132,10 @@ report actual results and retain the eligible baseline/champion. Do not promise 
 | MLflow Lineage & Provenance Resolver | `src/models/lineage.py`, `docs/mlflow_lineage.md`, `scripts/resolve_run.py`, `reports/model_registry_status.json` | Built (Resolves runs or champion alias to code commit, dirty status, data/manifest hashes, schema version/hash, bundle hash; reports [OK]/[MISMATCH]/[NOT RECORDED]) |
 
 ## 6. How to run (fill in as built)
+
+Member 3 should start with [the current Member 2 handoff](member3_handoff_from_member2.md).
+It records the promoted model, shared access requirements and unimplemented alert
+trigger and serving work. GitHub branch `m2/orchestration` is the integration base.
 
 ### Member 2 Airflow → Kubeflow candidate workflow
 
