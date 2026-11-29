@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import os
+import subprocess
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -22,7 +24,9 @@ LOGGER = logging.getLogger(__name__)
 class ReplayPredictor:
     """Load a model and its site-specific historical sources for replay."""
 
-    def __init__(self, bundle_path: Path | None, data_dir: Path, version: str | None) -> None:
+    def __init__(self, bundle_path: Path | None, data_dir: Path, version: str | None,
+                 feature_source: str = "replay", feast_python: str | None = None,
+                 feast_repo: str | None = None) -> None:
         if bundle_path is None:
             from src.serving.registry import load_registry_champion
 
@@ -35,6 +39,15 @@ class ReplayPredictor:
         if not self.bundle.feature_config or not self.bundle.feature_config.get("site_id"):
             raise ValueError("The model bundle must contain its frozen site configuration")
         self.site_id = str(self.bundle.feature_config["site_id"])
+        if feature_source not in {"replay", "feast"}:
+            raise ValueError("Feature source must be replay or feast")
+        if feature_source == "feast" and (not feast_python or not feast_repo):
+            raise ValueError("Feast Python and repository paths are required")
+        self.feature_source = feature_source
+        self.feast_python = feast_python
+        self.feast_repo = feast_repo
+        if feature_source == "feast":
+            return
         self.hourly = pd.read_parquet(data_dir / "hourly.parquet")
         self.quarter_hourly = pd.read_parquet(data_dir / "quarter_hourly.parquet")
         self.weather = pd.read_parquet(data_dir / "hrrr_forecast_features.parquet")
@@ -59,12 +72,28 @@ class ReplayPredictor:
 
     def predict(self, issue_time: pd.Timestamp) -> tuple[float, list[str]]:
         """Build the exact hour's features and predict from the saved bundle."""
-        if issue_time not in self.hours:
-            raise LookupError("No historical replay interval exists for this hour")
-        features = self.bundle.build_features(
-            [issue_time], hourly_df=self.hourly, quarter_hourly_df=self.quarter_hourly,
-            weather_df=self.weather,
-        )
+        if self.feature_source == "feast":
+            query = {"site_id": self.site_id, "issue_time_utc": issue_time.isoformat(),
+                     "feature_names": self.bundle.feature_names,
+                     "feature_config": self.bundle.feature_config, "repo": self.feast_repo}
+            result = subprocess.run(
+                [self.feast_python, "-m", "src.serving.feast_bridge"],
+                input=json.dumps(query), capture_output=True, text=True, timeout=60, check=True,
+            )
+            row = json.loads(result.stdout)
+            if (row["site_id"] != self.site_id
+                    or pd.Timestamp(row["event_timestamp"]) != issue_time
+                    or pd.Timestamp(row["source_feature_time_utc"]) != issue_time
+                    or set(row["features"]) != set(self.bundle.feature_names)):
+                raise ValueError("Feast response does not match the requested site and hour")
+            features = pd.DataFrame([row["features"]], dtype=float)
+        else:
+            if issue_time not in self.hours:
+                raise LookupError("No historical replay interval exists for this hour")
+            features = self.bundle.build_features(
+                [issue_time], hourly_df=self.hourly, quarter_hourly_df=self.quarter_hourly,
+                weather_df=self.weather,
+            )
         prediction = float(self.bundle.predict(features)[0])
         if not np.isfinite(prediction):
             raise ValueError("Model produced a non-finite prediction")
@@ -94,6 +123,9 @@ def create_app(predictor: ReplayPredictor | None = None) -> Flask:
                 Path(bundle_path) if source == "local" and bundle_path else None,
                 Path(os.environ.get("SOLARCAST_DATA_DIR", "data/processed")),
                 os.environ.get("SOLARCAST_MODEL_VERSION"),
+                os.environ.get("SOLARCAST_FEATURE_SOURCE", "replay"),
+                os.environ.get("SOLARCAST_FEAST_PYTHON"),
+                os.environ.get("SOLARCAST_FEAST_REPO"),
             )
         except (OSError, ValueError, TypeError, KeyError, MlflowException):
             LOGGER.exception("Could not initialize replay predictor")
@@ -134,7 +166,7 @@ def create_app(predictor: ReplayPredictor | None = None) -> Flask:
             energy, warnings = predictor.predict(issue)
         except LookupError:
             return jsonify({"error": "Replay features unavailable for this hour"}), 503
-        except (ValueError, KeyError, OSError):
+        except (ValueError, KeyError, OSError, subprocess.SubprocessError):
             LOGGER.exception("Replay prediction failed")
             return jsonify({"error": "Prediction unavailable"}), 503
         return jsonify({

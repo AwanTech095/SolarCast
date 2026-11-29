@@ -1,7 +1,7 @@
 # SolarCast: Member 1 Handoff (living document)
 
 **Owner:** Emad (Member 1: Data, features, Feast, models, MLflow). **Review partner:** Member 2.
-**Last updated:** Member 3 step 2a, registry-backed model loading.
+**Last updated:** Member 3 step 2b, Feast historical replay integration.
 Anyone picking up this package should be able to continue from this file alone.
 
 ## 1. What this project is
@@ -28,6 +28,7 @@ Known spec quirk: the example repo tree mentions FastAPI, but the endpoint secti
 | M2.handoff | Member 3 handoff | Prepared | See `docs/member3_handoff_from_member2.md` for access, champion, verified evidence and outstanding integration work. |
 | M3.1 | Flask historical replay API | Implemented and locally exercised | Health, model info and exact-hour replay prediction use an explicitly supplied bundle and shared feature functions. Registry/Feast integration and cloud deployment are later steps. |
 | M3.2a | Registry-backed model loading | Verified against DagsHub | Resolves approved champion at startup, checks the bundle hash before loading, and reports the source version/run. Feast and calibration loading remain. |
+| M3.2b | Feast historical replay integration | Verified locally | Separate Feast 0.68 environment, exact site/hour offline retrieval and champion-matched feature configuration exercised through API. Online materialization remains. |
 | M1.review | Independent Member 2 integration acceptance | In progress | R1–R7 addressed. R8 weather availability assumptions and environment/service verification remain. |
 | M1.clearsky-scale | P95 provenance (R7) | Done (tests pass) | New candidates freeze a scale from the first development training prefix and persist its configuration and sample window. Historical holdout exposure is disclosed in the model card. |
 | M1.raw-validation | Raw meter quarantine (R6) | Done (tests pass) | Invalid values and timestamps quarantine before aggregation. Original power text is available as raw_power. Core suite 217 passed, 1 skipped, 1 deselected. |
@@ -136,6 +137,40 @@ report actual results and retain the eligible baseline/champion. Do not promise 
 ## 6. How to run (fill in as built)
 
 ### Member 3 step 1: local Flask replay API
+
+### Member 3 step 2b: Feast historical replay
+
+The API can optionally run the offline Feast provider in a separate Python
+environment. The bridge checks that the registered Parquet source's frozen
+feature configuration matches the loaded bundle and that Feast returns the
+exact requested site and hour. A missing or mismatched row returns HTTP 503.
+The existing snapshot's feature table uses a different configuration from the
+current champion, so the following creates an isolated demo store under `tmp`.
+It does not replace the DVC snapshot. These local paths are temporary.
+
+```powershell
+py -3.12 -m venv .venv-feast
+.\.venv-feast\Scripts\python -m pip install -r requirements-feast.txt
+New-Item -ItemType Directory -Force tmp/feast_demo/feature_store/feature_repo, tmp/feast_demo/data/processed/feast, tmp/feast_demo/configs | Out-Null
+Copy-Item feature_store/feature_repo/*.py tmp/feast_demo/feature_store/feature_repo
+Copy-Item feature_store/feature_repo/feature_store.yaml tmp/feast_demo/feature_store/feature_repo
+Copy-Item configs/feature_schema.json tmp/feast_demo/configs/feature_schema.json
+.\tmp\review_env\Scripts\python -c "from src.models.bundle import load_bundle; from src.features.build_feature_table import generate_feature_table; b=load_bundle('tmp/api_champion/bundle/bundle.joblib'); generate_feature_table(output_path='tmp/feast_demo/data/processed/feast/features_set_b.parquet', config=b.feature_config)"
+.\.venv-feast\Scripts\feast -c tmp/feast_demo/feature_store/feature_repo apply
+$env:SOLARCAST_BUNDLE_PATH = 'tmp/api_champion/bundle/bundle.joblib'
+$env:SOLARCAST_FEATURE_SOURCE = 'feast'
+$env:SOLARCAST_FEAST_PYTHON = (Resolve-Path .venv-feast/Scripts/python.exe).Path
+$env:SOLARCAST_FEAST_REPO = (Resolve-Path tmp/feast_demo/feature_store/feature_repo).Path
+.\tmp\review_env\Scripts\python -m flask --app src.serving.app:create_app run --host 127.0.0.1 --port 5000
+```
+
+With Feast 0.68.0 on Python 3.12, the `2020-06-15T15:00:00Z` replay request
+returned 189.48 kWh, matching the direct-feature result. A night hour absent from
+the daylight-only feature table returned 503. The focused API and bridge tests
+passed 13 tests. This is offline historical retrieval. Online materialization,
+online serving and calibration loading have not been demonstrated here. The
+per-request subprocess is suitable for this demo and needs performance work for
+production serving.
 
 Registry-backed mode is now available. With `MLFLOW_TRACKING_USERNAME` and
 `MLFLOW_TRACKING_PASSWORD` supplied securely to the current process, set:
