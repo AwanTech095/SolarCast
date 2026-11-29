@@ -1,7 +1,7 @@
 # SolarCast: Member 1 Handoff (living document)
 
 **Owner:** Emad (Member 1: Data, features, Feast, models, MLflow). **Review partner:** Member 2.
-**Last updated:** Member 3 step 2b, Feast historical replay integration.
+**Last updated:** Member 3 step 2c, model-bound calibration loading.
 Anyone picking up this package should be able to continue from this file alone.
 
 ## 1. What this project is
@@ -27,8 +27,9 @@ Known spec quirk: the example repo tree mentions FastAPI, but the endpoint secti
 | M2.6c | Gated registration and promotion pipeline | Demo verified | Airflow and KFP completed the full graph and promoted the calibrated version 2 as champion. |
 | M2.handoff | Member 3 handoff | Prepared | See `docs/member3_handoff_from_member2.md` for access, champion, verified evidence and outstanding integration work. |
 | M3.1 | Flask historical replay API | Implemented and locally exercised | Health, model info and exact-hour replay prediction use an explicitly supplied bundle and shared feature functions. Registry/Feast integration and cloud deployment are later steps. |
-| M3.2a | Registry-backed model loading | Verified against DagsHub | Resolves approved champion at startup, checks the bundle hash before loading, and reports the source version/run. Feast and calibration loading remain. |
+| M3.2a | Registry-backed model loading | Verified against DagsHub | Resolves approved champion at startup, checks the bundle hash before loading, and reports the source version/run. |
 | M3.2b | Feast historical replay integration | Verified locally | Separate Feast 0.68 environment, exact site/hour offline retrieval and champion-matched feature configuration exercised through API. Online materialization remains. |
+| M3.2c | Registry calibration loading | Verified locally and against DagsHub | Loads champion thresholds and validates artifact hashes, run, site and feature schema. Monitoring integration remains. |
 | M1.review | Independent Member 2 integration acceptance | In progress | R1–R7 addressed. R8 weather availability assumptions and environment/service verification remain. |
 | M1.clearsky-scale | P95 provenance (R7) | Done (tests pass) | New candidates freeze a scale from the first development training prefix and persist its configuration and sample window. Historical holdout exposure is disclosed in the model card. |
 | M1.raw-validation | Raw meter quarantine (R6) | Done (tests pass) | Invalid values and timestamps quarantine before aggregation. Original power text is available as raw_power. Core suite 217 passed, 1 skipped, 1 deselected. |
@@ -167,8 +168,8 @@ $env:SOLARCAST_FEAST_REPO = (Resolve-Path tmp/feast_demo/feature_store/feature_r
 With Feast 0.68.0 on Python 3.12, the `2020-06-15T15:00:00Z` replay request
 returned 189.48 kWh, matching the direct-feature result. A night hour absent from
 the daylight-only feature table returned 503. The focused API and bridge tests
-passed 13 tests. This is offline historical retrieval. Online materialization,
-online serving and calibration loading have not been demonstrated here. The
+passed 13 tests. This is offline historical retrieval. Online materialization
+and online serving have not been demonstrated here. The
 per-request subprocess is suitable for this demo and needs performance work for
 production serving.
 
@@ -188,8 +189,10 @@ before deserialization. It verifies the bundle's model name and MLflow run,
 and `/model-info` reports the actual registry version. Restart the service to
 pick up a changed champion. Registry access failure leaves health unavailable.
 Local-file mode remains available by setting `SOLARCAST_MODEL_SOURCE=local` and
-`SOLARCAST_BUNDLE_PATH`. Registry mode does not yet load matching calibration
-or use Feast. On the actual shared registry, the API loaded champion version 2
+`SOLARCAST_BUNDLE_PATH`. Registry mode also downloads the tagged calibration,
+verifies its SHA-256 and checks its bundle hash, run ID, site, feature schema and
+finite bounds. The configuration is held in memory, and `/model-info` reports
+its SHA-256. It is not yet connected to monitoring. On the shared registry, the API loaded champion version 2
 and returned HTTP 200 for health, model info and the historical test prediction.
 Run `.\.venv\Scripts\python -m pytest -q tests/test_serving_api.py tests/test_serving_registry.py`.
 

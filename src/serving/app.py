@@ -30,10 +30,13 @@ class ReplayPredictor:
         if bundle_path is None:
             from src.serving.registry import load_registry_champion
 
-            self.bundle, self.version, self.bundle_sha256 = load_registry_champion()
+            (self.bundle, self.version, self.bundle_sha256,
+             self.calibration, self.calibration_sha256) = load_registry_champion()
         else:
             self.bundle = load_bundle(bundle_path)
             self.version = version
+            self.calibration = None
+            self.calibration_sha256 = None
             with bundle_path.open("rb") as stream:
                 self.bundle_sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
         if not self.bundle.feature_config or not self.bundle.feature_config.get("site_id"):
@@ -65,6 +68,7 @@ class ReplayPredictor:
             "model_version": self.version,
             "mlflow_run_id": self.bundle.mlflow_run_id,
             "bundle_sha256": self.bundle_sha256,
+            "calibration_sha256": self.calibration_sha256,
             "feature_schema_version": self.bundle.feature_schema_version,
             "site_id": self.site_id,
             "mode": "historical_replay",
