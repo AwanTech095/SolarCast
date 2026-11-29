@@ -12,6 +12,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from flask import Flask, jsonify, request
+from mlflow.exceptions import MlflowException
 
 from src.models.bundle import load_bundle
 
@@ -21,14 +22,19 @@ LOGGER = logging.getLogger(__name__)
 class ReplayPredictor:
     """Load a model and its site-specific historical sources for replay."""
 
-    def __init__(self, bundle_path: Path, data_dir: Path, version: str | None) -> None:
-        self.bundle = load_bundle(bundle_path)
+    def __init__(self, bundle_path: Path | None, data_dir: Path, version: str | None) -> None:
+        if bundle_path is None:
+            from src.serving.registry import load_registry_champion
+
+            self.bundle, self.version, self.bundle_sha256 = load_registry_champion()
+        else:
+            self.bundle = load_bundle(bundle_path)
+            self.version = version
+            with bundle_path.open("rb") as stream:
+                self.bundle_sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
         if not self.bundle.feature_config or not self.bundle.feature_config.get("site_id"):
             raise ValueError("The model bundle must contain its frozen site configuration")
         self.site_id = str(self.bundle.feature_config["site_id"])
-        self.version = version
-        with bundle_path.open("rb") as stream:
-            self.bundle_sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
         self.hourly = pd.read_parquet(data_dir / "hourly.parquet")
         self.quarter_hourly = pd.read_parquet(data_dir / "quarter_hourly.parquet")
         self.weather = pd.read_parquet(data_dir / "hrrr_forecast_features.parquet")
@@ -79,13 +85,17 @@ def create_app(predictor: ReplayPredictor | None = None) -> Flask:
     if predictor is None:
         bundle_path = os.environ.get("SOLARCAST_BUNDLE_PATH")
         try:
-            if not bundle_path:
+            source = os.environ.get("SOLARCAST_MODEL_SOURCE", "local")
+            if source not in {"local", "registry"}:
+                raise ValueError("SOLARCAST_MODEL_SOURCE must be local or registry")
+            if source == "local" and not bundle_path:
                 raise ValueError("SOLARCAST_BUNDLE_PATH is not configured")
             predictor = ReplayPredictor(
-                Path(bundle_path), Path(os.environ.get("SOLARCAST_DATA_DIR", "data/processed")),
+                Path(bundle_path) if source == "local" and bundle_path else None,
+                Path(os.environ.get("SOLARCAST_DATA_DIR", "data/processed")),
                 os.environ.get("SOLARCAST_MODEL_VERSION"),
             )
-        except (OSError, ValueError, TypeError, KeyError):
+        except (OSError, ValueError, TypeError, KeyError, MlflowException):
             LOGGER.exception("Could not initialize replay predictor")
 
     @app.get("/health")

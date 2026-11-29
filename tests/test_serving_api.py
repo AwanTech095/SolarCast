@@ -92,3 +92,16 @@ def test_mismatched_site_sources_rejected(tmp_path: Path) -> None:
         )
     with pytest.raises(ValueError, match="model site"):
         ReplayPredictor(model, tmp_path, None)
+
+
+def test_registry_source_uses_registry_predictor(monkeypatch) -> None:
+    """Registry mode must not silently select the local bundle path."""
+    from unittest.mock import patch
+
+    monkeypatch.setenv("SOLARCAST_MODEL_SOURCE", "registry")
+    monkeypatch.setenv("SOLARCAST_BUNDLE_PATH", "stale-local.joblib")
+    with patch("src.serving.app.ReplayPredictor") as predictor:
+        predictor.return_value.model_info.return_value = {"model_version": "7"}
+        response = create_app().test_client().get("/model-info")
+    assert response.json["model_version"] == "7"
+    assert predictor.call_args.args[0] is None

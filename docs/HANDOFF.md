@@ -1,7 +1,7 @@
 # SolarCast: Member 1 Handoff (living document)
 
 **Owner:** Emad (Member 1: Data, features, Feast, models, MLflow). **Review partner:** Member 2.
-**Last updated:** Member 3 step 1, Flask historical replay API, 29 November 2026.
+**Last updated:** Member 3 step 2a, registry-backed model loading.
 Anyone picking up this package should be able to continue from this file alone.
 
 ## 1. What this project is
@@ -27,6 +27,7 @@ Known spec quirk: the example repo tree mentions FastAPI, but the endpoint secti
 | M2.6c | Gated registration and promotion pipeline | Demo verified | Airflow and KFP completed the full graph and promoted the calibrated version 2 as champion. |
 | M2.handoff | Member 3 handoff | Prepared | See `docs/member3_handoff_from_member2.md` for access, champion, verified evidence and outstanding integration work. |
 | M3.1 | Flask historical replay API | Implemented and locally exercised | Health, model info and exact-hour replay prediction use an explicitly supplied bundle and shared feature functions. Registry/Feast integration and cloud deployment are later steps. |
+| M3.2a | Registry-backed model loading | Verified against DagsHub | Resolves approved champion at startup, checks the bundle hash before loading, and reports the source version/run. Feast and calibration loading remain. |
 | M1.review | Independent Member 2 integration acceptance | In progress | R1–R7 addressed. R8 weather availability assumptions and environment/service verification remain. |
 | M1.clearsky-scale | P95 provenance (R7) | Done (tests pass) | New candidates freeze a scale from the first development training prefix and persist its configuration and sample window. Historical holdout exposure is disclosed in the model card. |
 | M1.raw-validation | Raw meter quarantine (R6) | Done (tests pass) | Invalid values and timestamps quarantine before aggregation. Original power text is available as raw_power. Core suite 217 passed, 1 skipped, 1 deselected. |
@@ -136,12 +137,33 @@ report actual results and retain the eligible baseline/champion. Do not promise 
 
 ### Member 3 step 1: local Flask replay API
 
+Registry-backed mode is now available. With `MLFLOW_TRACKING_USERNAME` and
+`MLFLOW_TRACKING_PASSWORD` supplied securely to the current process, set:
+
+```powershell
+$env:MLFLOW_TRACKING_URI = 'https://dagshub.com/AwanTech095/SolarCast.mlflow'
+$env:SOLARCAST_MODEL_SOURCE = 'registry'
+$env:SOLARCAST_DATA_DIR = 'data/processed'
+.\.venv\Scripts\python -m flask --app src.serving.app:create_app run --host 127.0.0.1 --port 5000
+```
+
+The service resolves `solarcast-f1@champion` once at startup, requires the
+registry approval tag, downloads its source-run bundle and checks its SHA-256
+before deserialization. It verifies the bundle's model name and MLflow run,
+and `/model-info` reports the actual registry version. Restart the service to
+pick up a changed champion. Registry access failure leaves health unavailable.
+Local-file mode remains available by setting `SOLARCAST_MODEL_SOURCE=local` and
+`SOLARCAST_BUNDLE_PATH`. Registry mode does not yet load matching calibration
+or use Feast. On the actual shared registry, the API loaded champion version 2
+and returned HTTP 200 for health, model info and the historical test prediction.
+Run `.\.venv\Scripts\python -m pytest -q tests/test_serving_api.py tests/test_serving_registry.py`.
+
 The API reads a trusted `ModelBundle` and this site's hourly, quarter-hourly and
 forecast-weather Parquet files. It rebuilds features with the bundle's frozen
 configuration for an exact UTC issue hour found in the hourly data. This is a
 historical replay service; the request timestamp acts as the replay clock. It
-does not fetch a model from the registry, verify a configured model version,
-materialize Feast, or provide live weather and plant data. Those are later work.
+in local-file mode does not verify a configured model version. It does not yet
+materialize Feast or provide live weather and plant data. Those are later work.
 Use only trusted joblib files. `SOLARCAST_MODEL_VERSION` is optional and supplied
 by the operator; if omitted the response reports null. For the local verification,
 the champion bundle was downloaded from MLflow run
