@@ -1,0 +1,11 @@
+service: 'src.serving.bento_service:SolarCastBento'
+include:
+  - 'src/**/*.py'
+  - 'configs/*'
+  - 'requirements-serving.txt'
+  - 'requirements-bento.txt'
+models:
+  - 'solarcast_f1:46017e50f06d'
+python:
+  requirements_txt: 'requirements-bento.txt'
+  lock_packages: false

@@ -1,7 +1,7 @@
 # SolarCast: Member 1 Handoff (living document)
 
 **Owner:** Emad (Member 1: Data, features, Feast, models, MLflow). **Review partner:** Member 2.
-**Last updated:** Member 3 Feast online verification and API container setup.
+**Last updated:** Member 3 BentoML historical replay demonstration.
 Anyone picking up this package should be able to continue from this file alone.
 
 ## 1. What this project is
@@ -31,6 +31,7 @@ Known spec quirk: the example repo tree mentions FastAPI, but the endpoint secti
 | M3.2b | Feast feature retrieval | Verified locally | Champion-matched offline replay through API and separate online materialization/query verified. API online serving remains. |
 | M3.2c | Registry calibration loading | Verified locally and against DagsHub | Loads champion thresholds and validates artifact hashes, run, site and feature schema. Monitoring integration remains. |
 | M3.3 | API Docker and Compose | Verified locally | Python 3.11 image, Gunicorn and loopback Compose endpoint returned health and historical prediction. Container stopped after test. |
+| M3.4 | BentoML historical replay | Verified locally | Built a versioned Bento and served it in Docker with champion v2; health, prediction and invalid site checks passed. |
 | M1.review | Independent Member 2 integration acceptance | In progress | R1–R7 addressed. R8 weather availability assumptions and environment/service verification remain. |
 | M1.clearsky-scale | P95 provenance (R7) | Done (tests pass) | New candidates freeze a scale from the first development training prefix and persist its configuration and sample window. Historical holdout exposure is disclosed in the model card. |
 | M1.raw-validation | Raw meter quarantine (R6) | Done (tests pass) | Invalid values and timestamps quarantine before aggregation. Original power text is available as raw_power. Core suite 217 passed, 1 skipped, 1 deselected. |
@@ -138,6 +139,41 @@ report actual results and retain the eligible baseline/champion. Do not promise 
 
 ## 6. How to run (fill in as built)
 
+### Member 3 step 4: BentoML replay demonstration
+
+The Bento wraps the existing Flask historical replay API and packages the verified
+champion v2 (MLflow run `46017e50f06d41b386eaddbafa3e8187`). Its fixed model
+hash is checked on packaging and startup. The model and processed data are local
+mounts, not committed to Git. Restore the DVC snapshot and download the verified
+champion to `tmp/api_champion/bundle/bundle.joblib` if absent. Build the base API
+image first. From the project root in PowerShell:
+
+```powershell
+docker build -f docker/api.Dockerfile -t solarcast-api:local .
+docker build -f docker/bento.Dockerfile -t solarcast-bento:local .
+New-Item -ItemType Directory -Force tmp/bento_home | Out-Null
+$store = (Resolve-Path tmp/bento_home).Path
+$bundle = (Resolve-Path tmp/api_champion/bundle/bundle.joblib).Path
+$data = (Resolve-Path data/processed).Path
+docker run --rm --mount "type=bind,source=$store,target=/tmp/bentoml" --mount "type=bind,source=$bundle,target=/input/bundle.joblib,readonly" --entrypoint python solarcast-bento:local /app/scripts/package_bento_model.py /input/bundle.joblib
+docker run --rm --mount "type=bind,source=$store,target=/tmp/bentoml" --entrypoint bentoml solarcast-bento:local build
+# Use the tag printed by the build. This tag is from the verified local build:
+$tag = 'solarcast_replay:iagri4hmaooy54u3'
+docker run --rm -d --name solarcast-bento-demo -p 127.0.0.1:15056:3000 --mount "type=bind,source=$store,target=/tmp/bentoml" --mount "type=bind,source=$data,target=/data/processed,readonly" -e SOLARCAST_DATA_DIR=/data/processed solarcast-bento:local bentoml serve $tag --host 0.0.0.0 --port 3000
+Invoke-RestMethod http://127.0.0.1:15056/solar/health
+Invoke-RestMethod http://127.0.0.1:15056/solar/model-info
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:15056/solar/predict -ContentType 'application/json' -Body '{"site_id":"2107","issue_time_utc":"2020-06-15T15:00:00Z"}'
+docker stop solarcast-bento-demo
+```
+
+The verified build returned 189.47717233311386 kWh and rejected an invalid site
+with HTTP 400. Local-file mode does not load calibration; Feast online serving and
+registry-backed Bento startup were not tested. This is a manually built serving
+image with a mounted Bento store, not a standalone image produced by `bentoml
+containerize`. Direct requirements are pinned, but transitive dependencies are not
+locked. A new champion requires updating the pinned model tag, hash and version,
+repackaging and rebuilding; historical replay is not a live plant feed.
+
 ### Member 3 step 3: local API container
 
 The API image uses `docker/api.Dockerfile`, `requirements-serving.txt` and
@@ -165,8 +201,7 @@ The local Compose image built and all three endpoints responded. The prediction
 was 189.48 kWh and the returned bundle hash matched the previously verified
 champion. The test container was stopped afterward. The image uses a full Python
 base already cached locally and may consume substantial disk. AWS deployment,
-Compose monitoring services, security scanning, BentoML and Kubernetes serving
-remain later work.
+Compose monitoring services, security scanning and Kubernetes serving remain later work.
 
 ### Member 3 step 1: local Flask replay API
 
@@ -1212,3 +1247,5 @@ materialization, online query, skew/stale/null tests, feature repo commit in MLf
    - Configure prediction and actuals logging schemas (`predictions.jsonl`, `actuals.jsonl`) for continuous evaluation.
 3. **Oral Defense Rehearsal:**
    - Review demonstrations and commands in `docs/member1_defense_checklist.md`.
+
+- 2026-11-29 (M3.4): Packaged champion v2 as a versioned Bento, added hash checks and tested historical replay through a local Docker service. No registry-backed Bento or standalone containerize build verified.

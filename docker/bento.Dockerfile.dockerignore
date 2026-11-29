@@ -1,0 +1,10 @@
+*
+!requirements-bento.txt
+!requirements-serving.txt
+!bentofile.yaml
+!src/
+!src/**
+!scripts/
+!scripts/package_bento_model.py
+**/__pycache__/
+**/*.pyc
