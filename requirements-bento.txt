@@ -13,3 +13,4 @@ matplotlib==3.9.2
 requests==2.32.3
 bentoml==1.4.40
 a2wsgi==1.10.10
+prometheus-client==0.21.0

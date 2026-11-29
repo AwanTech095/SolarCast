@@ -9,12 +9,20 @@ import os
 import subprocess
 from datetime import timedelta
 from pathlib import Path
+from time import perf_counter
 from typing import Any
 
 import numpy as np
 import pandas as pd
-from flask import Flask, jsonify, request
+from flask import Flask, Response, g, jsonify, request
 from mlflow.exceptions import MlflowException
+from prometheus_client import (
+    CONTENT_TYPE_LATEST,
+    CollectorRegistry,
+    Counter,
+    Histogram,
+    generate_latest,
+)
 
 from src.models.bundle import load_bundle
 
@@ -24,14 +32,25 @@ LOGGER = logging.getLogger(__name__)
 class ReplayPredictor:
     """Load a model and its site-specific historical sources for replay."""
 
-    def __init__(self, bundle_path: Path | None, data_dir: Path, version: str | None,
-                 feature_source: str = "replay", feast_python: str | None = None,
-                 feast_repo: str | None = None) -> None:
+    def __init__(
+        self,
+        bundle_path: Path | None,
+        data_dir: Path,
+        version: str | None,
+        feature_source: str = "replay",
+        feast_python: str | None = None,
+        feast_repo: str | None = None,
+    ) -> None:
         if bundle_path is None:
             from src.serving.registry import load_registry_champion
 
-            (self.bundle, self.version, self.bundle_sha256,
-             self.calibration, self.calibration_sha256) = load_registry_champion()
+            (
+                self.bundle,
+                self.version,
+                self.bundle_sha256,
+                self.calibration,
+                self.calibration_sha256,
+            ) = load_registry_champion()
         else:
             self.bundle = load_bundle(bundle_path)
             self.version = version
@@ -77,25 +96,37 @@ class ReplayPredictor:
     def predict(self, issue_time: pd.Timestamp) -> tuple[float, list[str]]:
         """Build the exact hour's features and predict from the saved bundle."""
         if self.feature_source == "feast":
-            query = {"site_id": self.site_id, "issue_time_utc": issue_time.isoformat(),
-                     "feature_names": self.bundle.feature_names,
-                     "feature_config": self.bundle.feature_config, "repo": self.feast_repo}
+            query = {
+                "site_id": self.site_id,
+                "issue_time_utc": issue_time.isoformat(),
+                "feature_names": self.bundle.feature_names,
+                "feature_config": self.bundle.feature_config,
+                "repo": self.feast_repo,
+            }
             result = subprocess.run(
                 [self.feast_python, "-m", "src.serving.feast_bridge"],
-                input=json.dumps(query), capture_output=True, text=True, timeout=60, check=True,
+                input=json.dumps(query),
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=True,
             )
             row = json.loads(result.stdout)
-            if (row["site_id"] != self.site_id
-                    or pd.Timestamp(row["event_timestamp"]) != issue_time
-                    or pd.Timestamp(row["source_feature_time_utc"]) != issue_time
-                    or set(row["features"]) != set(self.bundle.feature_names)):
+            if (
+                row["site_id"] != self.site_id
+                or pd.Timestamp(row["event_timestamp"]) != issue_time
+                or pd.Timestamp(row["source_feature_time_utc"]) != issue_time
+                or set(row["features"]) != set(self.bundle.feature_names)
+            ):
                 raise ValueError("Feast response does not match the requested site and hour")
             features = pd.DataFrame([row["features"]], dtype=float)
         else:
             if issue_time not in self.hours:
                 raise LookupError("No historical replay interval exists for this hour")
             features = self.bundle.build_features(
-                [issue_time], hourly_df=self.hourly, quarter_hourly_df=self.quarter_hourly,
+                [issue_time],
+                hourly_df=self.hourly,
+                quarter_hourly_df=self.quarter_hourly,
                 weather_df=self.weather,
             )
         prediction = float(self.bundle.predict(features)[0])
@@ -115,6 +146,32 @@ class ReplayPredictor:
 def create_app(predictor: ReplayPredictor | None = None) -> Flask:
     """Create the API, reporting unavailable dependencies through health checks."""
     app = Flask(__name__)
+    registry = CollectorRegistry()
+    requests_total = Counter(
+        "solarcast_http_requests_total", "API requests", ["endpoint", "status"], registry=registry
+    )
+    duration = Histogram(
+        "solarcast_http_request_duration_seconds",
+        "API request duration",
+        ["endpoint"],
+        registry=registry,
+    )
+
+    @app.before_request
+    def start_metrics():
+        g.request_started = perf_counter()
+
+    @app.after_request
+    def record_metrics(response):
+        if request.endpoint and request.endpoint != "metrics":
+            requests_total.labels(request.endpoint, str(response.status_code)).inc()
+            duration.labels(request.endpoint).observe(perf_counter() - g.request_started)
+        return response
+
+    @app.get("/metrics")
+    def metrics():
+        return Response(generate_latest(registry), content_type=CONTENT_TYPE_LATEST)
+
     if predictor is None:
         bundle_path = os.environ.get("SOLARCAST_BUNDLE_PATH")
         try:
@@ -136,8 +193,10 @@ def create_app(predictor: ReplayPredictor | None = None) -> Flask:
 
     @app.get("/health")
     def health() -> Any:
-        return (jsonify({"status": "ok"}), 200) if predictor else (
-            jsonify({"status": "unavailable"}), 503
+        return (
+            (jsonify({"status": "ok"}), 200)
+            if predictor
+            else (jsonify({"status": "unavailable"}), 503)
         )
 
     @app.get("/model-info")
@@ -151,8 +210,9 @@ def create_app(predictor: ReplayPredictor | None = None) -> Flask:
         payload = request.get_json(silent=True)
         if not isinstance(payload, dict) or set(payload) != {"site_id", "issue_time_utc"}:
             return jsonify({"error": "Provide site_id and issue_time_utc"}), 400
-        if (not isinstance(payload["site_id"], str)
-                or not isinstance(payload["issue_time_utc"], str)):
+        if not isinstance(payload["site_id"], str) or not isinstance(
+            payload["issue_time_utc"], str
+        ):
             return jsonify({"error": "site_id and issue_time_utc must be strings"}), 400
         try:
             issue = pd.Timestamp(payload["issue_time_utc"])
@@ -173,11 +233,15 @@ def create_app(predictor: ReplayPredictor | None = None) -> Flask:
         except (ValueError, KeyError, OSError, subprocess.SubprocessError):
             LOGGER.exception("Replay prediction failed")
             return jsonify({"error": "Prediction unavailable"}), 503
-        return jsonify({
-            **predictor.model_info(), "issue_time_utc": issue.isoformat(),
-            "interval_start_utc": issue.isoformat(),
-            "interval_end_utc": (issue + pd.Timedelta(hours=1)).isoformat(),
-            "predicted_energy_kwh": energy, "warnings": warnings,
-        })
+        return jsonify(
+            {
+                **predictor.model_info(),
+                "issue_time_utc": issue.isoformat(),
+                "interval_start_utc": issue.isoformat(),
+                "interval_end_utc": (issue + pd.Timedelta(hours=1)).isoformat(),
+                "predicted_energy_kwh": energy,
+                "warnings": warnings,
+            }
+        )
 
     return app

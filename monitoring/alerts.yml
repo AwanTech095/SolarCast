@@ -1,0 +1,10 @@
+groups:
+  - name: solarcast
+    rules:
+      - alert: SolarCastApiDown
+        expr: up{job="solarcast"} == 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: SolarCast API is unavailable

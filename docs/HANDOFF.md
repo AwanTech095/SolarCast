@@ -1,7 +1,7 @@
 # SolarCast: Member 1 Handoff (living document)
 
 **Owner:** Emad (Member 1: Data, features, Feast, models, MLflow). **Review partner:** Member 2.
-**Last updated:** Member 3 BentoML historical replay demonstration.
+**Last updated:** Member 3 local monitoring integration verified.
 Anyone picking up this package should be able to continue from this file alone.
 
 ## 1. What this project is
@@ -32,6 +32,7 @@ Known spec quirk: the example repo tree mentions FastAPI, but the endpoint secti
 | M3.2c | Registry calibration loading | Verified locally and against DagsHub | Loads champion thresholds and validates artifact hashes, run, site and feature schema. Monitoring integration remains. |
 | M3.3 | API Docker and Compose | Verified locally | Python 3.11 image, Gunicorn and loopback Compose endpoint returned health and historical prediction. Container stopped after test. |
 | M3.4 | BentoML historical replay | Verified locally | Built a versioned Bento and served it in Docker with champion v2; health, prediction and invalid site checks passed. |
+| M3.5 | API monitoring | Verified locally | Prometheus scraped API metrics, Grafana provisioned dashboard, and API-down alert fired. |
 | M1.review | Independent Member 2 integration acceptance | In progress | R1–R7 addressed. R8 weather availability assumptions and environment/service verification remain. |
 | M1.clearsky-scale | P95 provenance (R7) | Done (tests pass) | New candidates freeze a scale from the first development training prefix and persist its configuration and sample window. Historical holdout exposure is disclosed in the model card. |
 | M1.raw-validation | Raw meter quarantine (R6) | Done (tests pass) | Invalid values and timestamps quarantine before aggregation. Original power text is available as raw_power. Core suite 217 passed, 1 skipped, 1 deselected. |
@@ -138,6 +139,17 @@ report actual results and retain the eligible baseline/champion. Do not promise 
 | MLflow Lineage & Provenance Resolver | `src/models/lineage.py`, `docs/mlflow_lineage.md`, `scripts/resolve_run.py`, `reports/model_registry_status.json` | Built (Resolves runs or champion alias to code commit, dirty status, data/manifest hashes, schema version/hash, bundle hash; reports [OK]/[MISMATCH]/[NOT RECORDED]) |
 
 ## 6. How to run (fill in as built)
+
+### Member 3 step 5: local operational monitoring
+
+Run `docker compose up -d --build` to start the API, Prometheus and Grafana.
+Prometheus is available at `http://127.0.0.1:19090`, Grafana at
+`http://127.0.0.1:13000`, and API metrics at `http://127.0.0.1:15055/metrics`.
+The local Grafana image uses its default initial login and must not be exposed
+publicly. `docker compose stop` stops the services. Grafana provisioned the SolarCast API dashboard, Prometheus scraped a successful
+prediction counter, and SolarCastApiDown fired after the API was stopped. The
+demonstration containers were stopped afterward. This is operational monitoring; model drift,
+label feedback and production deviation integration remain separate work.
 
 ### Member 3 step 4: BentoML replay demonstration
 
@@ -1249,3 +1261,5 @@ materialization, online query, skew/stale/null tests, feature repo commit in MLf
    - Review demonstrations and commands in `docs/member1_defense_checklist.md`.
 
 - 2026-11-29 (M3.4): Packaged champion v2 as a versioned Bento, added hash checks and tested historical replay through a local Docker service. No registry-backed Bento or standalone containerize build verified.
+
+- 2026-11-29 (M3.5): Added API counters and latency metrics, Prometheus scrape and API-down rule, and Grafana provisioning. 12 API tests and Ruff passed; Docker runtime confirmed dashboard, prediction counter and firing API-down alert.

@@ -105,3 +105,11 @@ def test_registry_source_uses_registry_predictor(monkeypatch) -> None:
         response = create_app().test_client().get("/model-info")
     assert response.json["model_version"] == "7"
     assert predictor.call_args.args[0] is None
+
+
+def test_metrics_counts_requests_without_scrapes(client) -> None:
+    """Metrics use bounded labels and exclude Prometheus scrapes."""
+    client.get("/health")
+    metrics = client.get("/metrics").get_data(as_text=True)
+    assert 'solarcast_http_requests_total{endpoint="health",status="200"} 1.0' in metrics
+    assert 'endpoint="metrics"' not in metrics
