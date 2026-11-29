@@ -6,6 +6,7 @@ import hashlib
 import json
 import logging
 import os
+import sqlite3
 import subprocess
 from datetime import timedelta
 from pathlib import Path
@@ -25,6 +26,7 @@ from prometheus_client import (
 )
 
 from src.models.bundle import load_bundle
+from src.serving.forecast_store import save_forecast
 
 LOGGER = logging.getLogger(__name__)
 
@@ -233,15 +235,21 @@ def create_app(predictor: ReplayPredictor | None = None) -> Flask:
         except (ValueError, KeyError, OSError, subprocess.SubprocessError):
             LOGGER.exception("Replay prediction failed")
             return jsonify({"error": "Prediction unavailable"}), 503
-        return jsonify(
-            {
-                **predictor.model_info(),
-                "issue_time_utc": issue.isoformat(),
-                "interval_start_utc": issue.isoformat(),
-                "interval_end_utc": (issue + pd.Timedelta(hours=1)).isoformat(),
-                "predicted_energy_kwh": energy,
-                "warnings": warnings,
-            }
-        )
+        record = {
+            **predictor.model_info(),
+            "issue_time_utc": issue.isoformat(),
+            "interval_start_utc": issue.isoformat(),
+            "interval_end_utc": (issue + pd.Timedelta(hours=1)).isoformat(),
+            "predicted_energy_kwh": energy,
+            "warnings": warnings,
+        }
+        store_path = os.environ.get("SOLARCAST_FORECAST_DB")
+        if store_path:
+            try:
+                save_forecast(Path(store_path), record)
+            except (OSError, sqlite3.Error, ValueError):
+                LOGGER.exception("Could not persist forecast")
+                return jsonify({"error": "Forecast could not be recorded"}), 503
+        return jsonify(record)
 
     return app

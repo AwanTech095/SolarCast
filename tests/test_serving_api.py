@@ -113,3 +113,18 @@ def test_metrics_counts_requests_without_scrapes(client) -> None:
     metrics = client.get("/metrics").get_data(as_text=True)
     assert 'solarcast_http_requests_total{endpoint="health",status="200"} 1.0' in metrics
     assert 'endpoint="metrics"' not in metrics
+
+
+def test_prediction_recorded_and_failed_write_rejected(client, monkeypatch, tmp_path) -> None:
+    """Successful prediction is saved, and a configured storage failure is visible."""
+    import sqlite3
+
+    path = tmp_path / "records.sqlite"
+    monkeypatch.setenv("SOLARCAST_FORECAST_DB", str(path))
+    request = {"site_id": "2107", "issue_time_utc": "2021-06-01T12:00:00Z"}
+    assert client.post("/predict", json=request).status_code == 200
+    assert client.post("/predict", json=request).status_code == 200
+    with sqlite3.connect(path) as db:
+        assert db.execute("SELECT COUNT(*) FROM forecasts").fetchone()[0] == 1
+    monkeypatch.setenv("SOLARCAST_FORECAST_DB", str(tmp_path / "missing" / "file.sqlite"))
+    assert client.post("/predict", json=request).status_code == 503

@@ -1,7 +1,7 @@
 # SolarCast: Member 1 Handoff (living document)
 
 **Owner:** Emad (Member 1: Data, features, Feast, models, MLflow). **Review partner:** Member 2.
-**Last updated:** Member 3 local monitoring integration verified.
+**Last updated:** Member 3 forecast persistence foundation.
 Anyone picking up this package should be able to continue from this file alone.
 
 ## 1. What this project is
@@ -33,6 +33,7 @@ Known spec quirk: the example repo tree mentions FastAPI, but the endpoint secti
 | M3.3 | API Docker and Compose | Verified locally | Python 3.11 image, Gunicorn and loopback Compose endpoint returned health and historical prediction. Container stopped after test. |
 | M3.4 | BentoML historical replay | Verified locally | Built a versioned Bento and served it in Docker with champion v2; health, prediction and invalid site checks passed. |
 | M3.5 | API monitoring | Verified locally | Prometheus scraped API metrics, Grafana provisioned dashboard, and API-down alert fired. |
+| M3.6a | Replay forecast persistence | Done (tests pass) | Optional SQLite forecast ledger, immutable per site/hour/bundle; label joining and deviation monitoring remain. |
 | M1.review | Independent Member 2 integration acceptance | In progress | R1–R7 addressed. R8 weather availability assumptions and environment/service verification remain. |
 | M1.clearsky-scale | P95 provenance (R7) | Done (tests pass) | New candidates freeze a scale from the first development training prefix and persist its configuration and sample window. Historical holdout exposure is disclosed in the model card. |
 | M1.raw-validation | Raw meter quarantine (R6) | Done (tests pass) | Invalid values and timestamps quarantine before aggregation. Original power text is available as raw_power. Core suite 217 passed, 1 skipped, 1 deselected. |
@@ -139,6 +140,27 @@ report actual results and retain the eligible baseline/champion. Do not promise 
 | MLflow Lineage & Provenance Resolver | `src/models/lineage.py`, `docs/mlflow_lineage.md`, `scripts/resolve_run.py`, `reports/model_registry_status.json` | Built (Resolves runs or champion alias to code commit, dirty status, data/manifest hashes, schema version/hash, bundle hash; reports [OK]/[MISMATCH]/[NOT RECORDED]) |
 
 ## 6. How to run (fill in as built)
+
+### Member 3 step 6a: forecast ledger
+
+Set `SOLARCAST_FORECAST_DB` to a writable SQLite file path before starting the
+Flask API to persist successful predictions. Example for a local PowerShell shell:
+
+```powershell
+$env:SOLARCAST_FORECAST_DB = (Join-Path (Get-Location) 'tmp/forecasts.sqlite')
+$env:SOLARCAST_BUNDLE_PATH = (Resolve-Path 'tmp/api_champion/bundle/bundle.joblib').Path
+$env:SOLARCAST_MODEL_VERSION = '2'
+.\tmp\review_env\Scripts\python.exe -m flask --app 'src.serving.app:create_app()' run
+```
+
+Use `/predict` as above. Records contain the exact returned model identity and
+forecast, plus the real recording time; this time is not evidence of historic
+forecast availability. Identical retries are idempotent; conflicting records or
+storage errors produce HTTP 503. SQLite is for a local single-node demonstration;
+back up its writable file and configure a persistent mount for containers. When
+`SOLARCAST_FORECAST_DB` is unset, forecasts are not persisted. Actual-label joins,
+detector context (including daylight and cloud bin), calibrated alerts, and their
+durable state are not yet implemented. No live plant data is used.
 
 ### Member 3 step 5: local operational monitoring
 
@@ -1263,3 +1285,5 @@ materialization, online query, skew/stale/null tests, feature repo commit in MLf
 - 2026-11-29 (M3.4): Packaged champion v2 as a versioned Bento, added hash checks and tested historical replay through a local Docker service. No registry-backed Bento or standalone containerize build verified.
 
 - 2026-11-29 (M3.5): Added API counters and latency metrics, Prometheus scrape and API-down rule, and Grafana provisioning. 12 API tests and Ruff passed; Docker runtime confirmed dashboard, prediction counter and firing API-down alert.
+
+- 2026-11-30 (M3.6a): Added opt-in SQLite forecast persistence and failure/idempotency tests; 14 focused tests and Ruff passed. No actual joins or alert integration yet.
