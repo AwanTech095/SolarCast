@@ -1,7 +1,7 @@
 # SolarCast: Member 1 Handoff (living document)
 
 **Owner:** Emad (Member 1: Data, features, Feast, models, MLflow). **Review partner:** Member 2.
-**Last updated:** Member 3 forecast-time context capture.
+**Last updated:** Member 3 synthetic end-to-end feedback verification.
 Anyone picking up this package should be able to continue from this file alone.
 
 ## 1. What this project is
@@ -36,6 +36,7 @@ Known spec quirk: the example repo tree mentions FastAPI, but the endpoint secti
 | M3.6a | Replay forecast persistence | Done (tests pass) | Optional SQLite forecast ledger, immutable per site/hour/bundle; label joining and deviation monitoring remain. |
 | M3.6b | Forecast/actual feedback adapter | Partial (synthetic tests pass) | Joins ledger, delayed actuals and explicit forecast context through guarded bounded monitor; operational context capture and real replay remain. |
 | M3.6c | Forecast context capture | Verified for local replay | Saved cloud bin and simulated availability with forecast; Feast context and eligible post-training monitoring remain. |
+| M3.6d | End-to-end feedback test | Synthetic verified | Ledger, context, delayed actuals and model-bound detector produced one alert; eligible real-data replay still requires champion calibration and verification. |
 | M1.review | Independent Member 2 integration acceptance | In progress | R1–R7 addressed. R8 weather availability assumptions and environment/service verification remain. |
 | M1.clearsky-scale | P95 provenance (R7) | Done (tests pass) | New candidates freeze a scale from the first development training prefix and persist its configuration and sample window. Historical holdout exposure is disclosed in the model card. |
 | M1.raw-validation | Raw meter quarantine (R6) | Done (tests pass) | Invalid values and timestamps quarantine before aggregation. Original power text is available as raw_power. Core suite 217 passed, 1 skipped, 1 deselected. |
@@ -1314,3 +1315,5 @@ materialization, online query, skew/stale/null tests, feature repo commit in MLf
 - 2026-11-30 (M3.6b): Added bounded ledger/actual/context adapter invoking guarded monitor; 17 synthetic workflow tests passed. Forecast-time context capture and eligible real replay remain.
 
 - 2026-11-30 (M3.6c): Saved cloud bin and simulated HRRR availability alongside eligible local replay forecasts; ledger adapter accepts captured context. Real historical prediction for 2020-06-15 15:00 UTC returned 189.47717233311386 kWh with overcast context; this is an API check, not a post-training model evaluation. 34 focused tests and Ruff passed. Feast and missing weather retain null context; original HRRR publication time remains unverified.
+
+- 2026-11-30 (M3.6d): Tested the saved forecast ledger through the real bounded monitor with synthetic calibration, actuals and context. Two labels were visible, one pending, and one alert fired at the second label arrival. The champion model training ends 2021-09-17 23:00 UTC; downloaded meter data ends 2023-11-10 07:00 UTC. A matching champion calibration and its protected-test boundary must be verified before selecting a real monitoring period. 19 focused tests and Ruff passed.

@@ -213,8 +213,17 @@ def test_incomplete_monitoring_command_fails_before_io(monkeypatch) -> None:
 
 
 def test_monitoring_window_cannot_be_silently_ignored_in_calibration(monkeypatch) -> None:
-    monkeypatch.setattr("sys.argv", ["deviation", "--calibrate", "--bundle", "absent.joblib",
-                                     "--start-utc", "2022-01-01T00:00:00Z"])
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "deviation",
+            "--calibrate",
+            "--bundle",
+            "absent.joblib",
+            "--start-utc",
+            "2022-01-01T00:00:00Z",
+        ],
+    )
     with pytest.raises(SystemExit) as error:
         workflow.main()
     assert error.value.code == 2
@@ -294,3 +303,54 @@ def test_evaluation_does_not_calibrate_and_preserves_inputs(inputs, monkeypatch)
         assert path.read_bytes() == content
     summaries = [json.loads(p.read_text()) for p in Path("runs").glob("*/summary.json")]
     assert any(s.get("mode") == "bounded_operational_records" for s in summaries)
+
+
+def test_forecast_ledger_to_calibrated_alert_with_delayed_labels(inputs) -> None:
+    """Synthetic ledger replay uses the real monitor and preserves label delays."""
+    from src.serving.feedback import evaluate_ledger
+    from src.serving.forecast_store import save_forecast
+
+    config = calibrate_deviation_bounds(residuals())
+    ledger = Path("forecast-ledger.sqlite")
+    times = pd.date_range("2022-01-01T10:00:00Z", periods=3, freq="h")
+    for time in times:
+        save_forecast(
+            ledger,
+            {
+                "site_id": "2107",
+                "interval_start_utc": time.isoformat(),
+                "interval_end_utc": (time + pd.Timedelta(hours=1)).isoformat(),
+                "issue_time_utc": time.isoformat(),
+                "bundle_sha256": file_sha256(Path("bundle.joblib")),
+                "predicted_energy_kwh": 500.0,
+                "forecast_context": {
+                    "forecast_cloud_bin": "clear",
+                    "forecast_available_at_utc": (time - pd.Timedelta(hours=1)).isoformat(),
+                },
+            },
+        )
+    actuals = pd.DataFrame(
+        {
+            "site_id": "2107",
+            "interval_start_utc": times,
+            "interval_end_utc": times + pd.Timedelta(hours=1),
+            "target_kwh": 0.0,
+            "quality_flag": "VALID",
+            "is_daylight": True,
+            "solar_elevation_deg": 30.0,
+        }
+    )
+    result = evaluate_ledger(
+        ledger,
+        actuals,
+        None,
+        config,
+        Path("bundle.joblib"),
+        "2022-01-01T10:00:00Z",
+        "2022-01-01T13:00:00Z",
+        "2022-01-01T13:00:00Z",
+    )
+    assert result["visible_label_rows"] == 2
+    assert result["excluded_unavailable_labels"] == 1
+    assert len(result["events"]) == 1
+    assert result["events"][0]["triggered_at_utc"] == "2022-01-01T12:15:00+00:00"
