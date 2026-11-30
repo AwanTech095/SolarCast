@@ -1,7 +1,7 @@
 # SolarCast: Member 1 Handoff (living document)
 
 **Owner:** Emad (Member 1: Data, features, Feast, models, MLflow). **Review partner:** Member 2.
-**Last updated:** Member 3 verified champion feedback replay.
+**Last updated:** Member 3 Kubernetes API demo (scaling unresolved).
 Anyone picking up this package should be able to continue from this file alone.
 
 ## 1. What this project is
@@ -38,6 +38,7 @@ Known spec quirk: the example repo tree mentions FastAPI, but the endpoint secti
 | M3.6c | Forecast context capture | Verified for local replay | Saved cloud bin and simulated availability with forecast; Feast context remains. |
 | M3.6d | End-to-end feedback test | Synthetic verified | Ledger, context, delayed actuals and model-bound detector produced one synthetic alert; see M3.6e for real replay. |
 | M3.6e | Champion calibration and feedback replay | Integration verified | Champion v2 checksum-matched calibration; 3 historical labels joined with no alert on development period, not an independent test. |
+| M3.7 | Kubernetes API serving | Partial | One replica served a prediction; second remained ContainerCreating and rollout timed out. Scaled to zero after test. |
 | M1.review | Independent Member 2 integration acceptance | In progress | R1–R7 addressed. R8 weather availability assumptions and environment/service verification remain. |
 | M1.clearsky-scale | P95 provenance (R7) | Done (tests pass) | New candidates freeze a scale from the first development training prefix and persist its configuration and sample window. Historical holdout exposure is disclosed in the model card. |
 | M1.raw-validation | Raw meter quarantine (R6) | Done (tests pass) | Invalid values and timestamps quarantine before aggregation. Original power text is available as raw_power. Core suite 217 passed, 1 skipped, 1 deselected. |
@@ -144,6 +145,36 @@ report actual results and retain the eligible baseline/champion. Do not promise 
 | MLflow Lineage & Provenance Resolver | `src/models/lineage.py`, `docs/mlflow_lineage.md`, `scripts/resolve_run.py`, `reports/model_registry_status.json` | Built (Resolves runs or champion alias to code commit, dirty status, data/manifest hashes, schema version/hash, bundle hash; reports [OK]/[MISMATCH]/[NOT RECORDED]) |
 
 ## 6. How to run (fill in as built)
+
+### Member 3 step 7: local Kubernetes API (scaling unresolved)
+
+`k8s/api-demo.yaml` defines an API Deployment, Service, health probes, and local
+single-node hostPath mounts. It uses `solarcast-api:k8s-demo`, built from
+`solarcast-api:local` with `docker/k8s-demo.Dockerfile`. Copy hourly.parquet,
+quarter_hourly.parquet, hrrr_forecast_features.parquet and champion bundle to
+`/opt/solarcast-k8s-demo` inside the kind node, with the three parquet files under
+`data/`; import the image into that node's containerd image store. These node files
+and the image are local demo artifacts and disappear if the node is recreated. Do
+not treat this hostPath configuration as cloud deployment. The API does not persist
+forecasts in this deployment.
+
+```powershell
+kubectl --kubeconfig tmp/solarcast-kubeconfig apply -f k8s/api-demo.yaml
+kubectl --kubeconfig tmp/solarcast-kubeconfig rollout status deployment/solarcast-api --timeout=180s
+kubectl --kubeconfig tmp/solarcast-kubeconfig port-forward service/solarcast-api 15057:8000
+# In another PowerShell window:
+Invoke-RestMethod http://127.0.0.1:15057/health
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:15057/predict -ContentType 'application/json' -Body '{"site_id":"2107","issue_time_utc":"2020-06-15T15:00:00Z"}'
+kubectl --kubeconfig tmp/solarcast-kubeconfig scale deployment/solarcast-api --replicas=2
+kubectl --kubeconfig tmp/solarcast-kubeconfig rollout status deployment/solarcast-api --timeout=180s
+kubectl --kubeconfig tmp/solarcast-kubeconfig scale deployment/solarcast-api --replicas=0
+```
+
+One replica served 189.47717233311386 kWh and health returned OK. The second pod
+remained ContainerCreating until the rollout timed out; scaling is not verified.
+The API replicas were scaled to zero and port-forward stopped, but the cluster
+itself and its other workloads were left running. Investigate node/containerd before
+retrying. Images and node-local data consume disk.
 
 ### Member 3 step 6b: feedback adapter (synthetic verification)
 
@@ -1319,3 +1350,5 @@ materialization, online query, skew/stale/null tests, feature repo commit in MLf
 - 2026-11-30 (M3.6d): Tested the saved forecast ledger through the real bounded monitor with synthetic calibration, actuals and context. Two labels were visible, one pending, and one alert fired at the second label arrival. The champion model training ends 2021-09-17 23:00 UTC; downloaded meter data ends 2023-11-10 07:00 UTC. A matching champion calibration and its protected-test boundary must be verified before selecting a real monitoring period. 19 focused tests and Ruff passed.
 
 - 2026-11-30 (M3.6e): Downloaded champion v2 calibration from its MLflow run and verified SHA-256 `7a55edd3140066d8829f9169715db8a205457e758f348fe2b77126bbcaf1e8f9`; calibration bundle identity matched `92be7a3938f0f04ef6a3a1ee62726fcbb89f89837f1d77c7b527354d10aebf03`. Its protected final test is [2022-10-17 01:00 UTC, 2023-11-10 00:00 UTC). The champion's training ended 2021-09-17 23:00 UTC; forecast weather ends 2023-11-09 23:00 UTC, so no weather rows follow the protected window. A post-training, pre-protected integration replay for 2022-06-15 15:00?18:00 UTC saved three model forecasts and matched three actual labels at as-of 18:15; monitor returned evaluated, 3 visible, 0 excluded, 0 alerts and final_test_opened false. Forecasts: 188.589, 337.879, 455.612 kWh. These hours overlap the calibration development period; this is not independent performance evidence. Weather availability is simulated, not verified publication time. Artifacts are local and temporary: `tmp/champion_calibration/`, `tmp/run_feedback_demo.py`, and `tmp/feedback_demo_0d248e72f7774352876c91d4b466217c.sqlite`. With those artifacts present, reproduce from project root using `$env:PYTHONPATH='.'; .\tmp\review_env\Scripts\python.exe tmp/run_feedback_demo.py` (creates a new temporary ledger). No alert was fabricated.
+
+- 2026-11-30 (M3.7): Built local Kubernetes API image, copied model and replay data to kind node, deployed one replica and verified health and forecast. Second replica stalled in ContainerCreating and timed out; scaled demo to zero. Local-only hostPath and no forecast persistence.

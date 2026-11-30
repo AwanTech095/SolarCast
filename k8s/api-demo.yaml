@@ -1,0 +1,80 @@
+﻿apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: solarcast-api
+  labels:
+    app: solarcast-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: solarcast-api
+  template:
+    metadata:
+      labels:
+        app: solarcast-api
+    spec:
+      containers:
+        - name: api
+          image: solarcast-api:k8s-demo
+          imagePullPolicy: Never
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: SOLARCAST_MODEL_SOURCE
+              value: local
+            - name: SOLARCAST_MODEL_VERSION
+              value: "2"
+            - name: SOLARCAST_BUNDLE_PATH
+              value: /models/bundle.joblib
+            - name: SOLARCAST_DATA_DIR
+              value: /data/processed
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              memory: 2Gi
+          volumeMounts:
+            - name: replay-data
+              mountPath: /data/processed
+              readOnly: true
+            - name: bundle
+              mountPath: /models/bundle.joblib
+              readOnly: true
+      volumes:
+        - name: replay-data
+          hostPath:
+            path: /opt/solarcast-k8s-demo/data
+            type: Directory
+        - name: bundle
+          hostPath:
+            path: /opt/solarcast-k8s-demo/bundle.joblib
+            type: File
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: solarcast-api
+spec:
+  selector:
+    app: solarcast-api
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+  type: ClusterIP
+
