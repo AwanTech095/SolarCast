@@ -1,7 +1,7 @@
 # SolarCast: Member 1 Handoff (living document)
 
 **Owner:** Emad (Member 1: Data, features, Feast, models, MLflow). **Review partner:** Member 2.
-**Last updated:** Member 3 Kubernetes API demo (scaling unresolved).
+**Last updated:** Kubernetes runtime recovery needed before scaling retry.
 Anyone picking up this package should be able to continue from this file alone.
 
 ## 1. What this project is
@@ -1352,3 +1352,5 @@ materialization, online query, skew/stale/null tests, feature repo commit in MLf
 - 2026-11-30 (M3.6e): Downloaded champion v2 calibration from its MLflow run and verified SHA-256 `7a55edd3140066d8829f9169715db8a205457e758f348fe2b77126bbcaf1e8f9`; calibration bundle identity matched `92be7a3938f0f04ef6a3a1ee62726fcbb89f89837f1d77c7b527354d10aebf03`. Its protected final test is [2022-10-17 01:00 UTC, 2023-11-10 00:00 UTC). The champion's training ended 2021-09-17 23:00 UTC; forecast weather ends 2023-11-09 23:00 UTC, so no weather rows follow the protected window. A post-training, pre-protected integration replay for 2022-06-15 15:00?18:00 UTC saved three model forecasts and matched three actual labels at as-of 18:15; monitor returned evaluated, 3 visible, 0 excluded, 0 alerts and final_test_opened false. Forecasts: 188.589, 337.879, 455.612 kWh. These hours overlap the calibration development period; this is not independent performance evidence. Weather availability is simulated, not verified publication time. Artifacts are local and temporary: `tmp/champion_calibration/`, `tmp/run_feedback_demo.py`, and `tmp/feedback_demo_0d248e72f7774352876c91d4b466217c.sqlite`. With those artifacts present, reproduce from project root using `$env:PYTHONPATH='.'; .\tmp\review_env\Scripts\python.exe tmp/run_feedback_demo.py` (creates a new temporary ledger). No alert was fabricated.
 
 - 2026-11-30 (M3.7): Built local Kubernetes API image, copied model and replay data to kind node, deployed one replica and verified health and forecast. Second replica stalled in ContainerCreating and timed out; scaled demo to zero. Local-only hostPath and no forecast persistence.
+
+- 2026-11-30 (M3.7 recovery): Second pod remained ContainerCreating; after scale-to-zero the first pod was stuck Terminating with KillPodSandbox DeadlineExceeded. No active Kubeflow workflow resources were found. `docker restart solarcast-control-plane` failed: "tried to kill container, but did not receive an exit event"; subsequent Kubernetes requests returned EOF/deadline exceeded. Docker Desktop engine restart is needed before retrying; it also interrupts other Docker containers. No scaling success claimed.
