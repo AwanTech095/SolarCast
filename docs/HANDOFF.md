@@ -1,7 +1,7 @@
 # SolarCast: Member 1 Handoff (living document)
 
 **Owner:** Emad (Member 1: Data, features, Feast, models, MLflow). **Review partner:** Member 2.
-**Last updated:** Kubernetes runtime recovery needed before scaling retry.
+**Last updated:** Kubernetes API scaling verified after runtime recovery.
 Anyone picking up this package should be able to continue from this file alone.
 
 ## 1. What this project is
@@ -38,7 +38,7 @@ Known spec quirk: the example repo tree mentions FastAPI, but the endpoint secti
 | M3.6c | Forecast context capture | Verified for local replay | Saved cloud bin and simulated availability with forecast; Feast context remains. |
 | M3.6d | End-to-end feedback test | Synthetic verified | Ledger, context, delayed actuals and model-bound detector produced one synthetic alert; see M3.6e for real replay. |
 | M3.6e | Champion calibration and feedback replay | Integration verified | Champion v2 checksum-matched calibration; 3 historical labels joined with no alert on development period, not an independent test. |
-| M3.7 | Kubernetes API serving | Partial | One replica served a prediction; second remained ContainerCreating and rollout timed out. Scaled to zero after test. |
+| M3.7 | Kubernetes API serving | Verified locally | One replica served a prediction; after Docker restart, two replicas became ready and the service listed both. Scaled to zero after test. |
 | M1.review | Independent Member 2 integration acceptance | In progress | R1–R7 addressed. R8 weather availability assumptions and environment/service verification remain. |
 | M1.clearsky-scale | P95 provenance (R7) | Done (tests pass) | New candidates freeze a scale from the first development training prefix and persist its configuration and sample window. Historical holdout exposure is disclosed in the model card. |
 | M1.raw-validation | Raw meter quarantine (R6) | Done (tests pass) | Invalid values and timestamps quarantine before aggregation. Original power text is available as raw_power. Core suite 217 passed, 1 skipped, 1 deselected. |
@@ -146,7 +146,7 @@ report actual results and retain the eligible baseline/champion. Do not promise 
 
 ## 6. How to run (fill in as built)
 
-### Member 3 step 7: local Kubernetes API (scaling unresolved)
+### Member 3 step 7: local Kubernetes API and scaling
 
 `k8s/api-demo.yaml` defines an API Deployment, Service, health probes, and local
 single-node hostPath mounts. It uses `solarcast-api:k8s-demo`, built from
@@ -170,11 +170,11 @@ kubectl --kubeconfig tmp/solarcast-kubeconfig rollout status deployment/solarcas
 kubectl --kubeconfig tmp/solarcast-kubeconfig scale deployment/solarcast-api --replicas=0
 ```
 
-One replica served 189.47717233311386 kWh and health returned OK. The second pod
-remained ContainerCreating until the rollout timed out; scaling is not verified.
-The API replicas were scaled to zero and port-forward stopped, but the cluster
-itself and its other workloads were left running. Investigate node/containerd before
-retrying. Images and node-local data consume disk.
+One replica served 189.47717233311386 kWh and health returned OK. The first scaling
+attempt stalled due to the node runtime. After Docker Desktop was restarted, both
+replicas became ready and the service listed both pod IPs; the API health check
+passed. The replicas were then scaled to zero. The cluster and other workloads
+remain running. Images and node-local data consume disk.
 
 ### Member 3 step 6b: feedback adapter (synthetic verification)
 
@@ -1354,3 +1354,5 @@ materialization, online query, skew/stale/null tests, feature repo commit in MLf
 - 2026-11-30 (M3.7): Built local Kubernetes API image, copied model and replay data to kind node, deployed one replica and verified health and forecast. Second replica stalled in ContainerCreating and timed out; scaled demo to zero. Local-only hostPath and no forecast persistence.
 
 - 2026-11-30 (M3.7 recovery): Second pod remained ContainerCreating; after scale-to-zero the first pod was stuck Terminating with KillPodSandbox DeadlineExceeded. No active Kubeflow workflow resources were found. `docker restart solarcast-control-plane` failed: "tried to kill container, but did not receive an exit event"; subsequent Kubernetes requests returned EOF/deadline exceeded. Docker Desktop engine restart is needed before retrying; it also interrupts other Docker containers. No scaling success claimed.
+
+- 2026-11-30 (M3.7 scaling): After the user restarted Docker Desktop, the node became Ready. The API deployment successfully rolled out two ready replicas, the service listed both pod IPs, and an API health check returned OK. Scaled the deployment to zero after the check. Earlier single-replica prediction succeeded; two-replica prediction load balancing was not measured.
