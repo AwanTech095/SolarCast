@@ -1,7 +1,7 @@
 # SolarCast: Member 1 Handoff (living document)
 
 **Owner:** Emad (Member 1: Data, features, Feast, models, MLflow). **Review partner:** Member 2.
-**Last updated:** Member 3 synthetic end-to-end feedback verification.
+**Last updated:** Member 3 verified champion feedback replay.
 Anyone picking up this package should be able to continue from this file alone.
 
 ## 1. What this project is
@@ -33,10 +33,11 @@ Known spec quirk: the example repo tree mentions FastAPI, but the endpoint secti
 | M3.3 | API Docker and Compose | Verified locally | Python 3.11 image, Gunicorn and loopback Compose endpoint returned health and historical prediction. Container stopped after test. |
 | M3.4 | BentoML historical replay | Verified locally | Built a versioned Bento and served it in Docker with champion v2; health, prediction and invalid site checks passed. |
 | M3.5 | API monitoring | Verified locally | Prometheus scraped API metrics, Grafana provisioned dashboard, and API-down alert fired. |
-| M3.6a | Replay forecast persistence | Done (tests pass) | Optional SQLite forecast ledger, immutable per site/hour/bundle; label joining and deviation monitoring remain. |
-| M3.6b | Forecast/actual feedback adapter | Partial (synthetic tests pass) | Joins ledger, delayed actuals and explicit forecast context through guarded bounded monitor; operational context capture and real replay remain. |
-| M3.6c | Forecast context capture | Verified for local replay | Saved cloud bin and simulated availability with forecast; Feast context and eligible post-training monitoring remain. |
-| M3.6d | End-to-end feedback test | Synthetic verified | Ledger, context, delayed actuals and model-bound detector produced one alert; eligible real-data replay still requires champion calibration and verification. |
+| M3.6a | Replay forecast persistence | Done (tests pass) | Optional SQLite forecast ledger, immutable per site/hour/bundle; later feedback work is in M3.6b-e. |
+| M3.6b | Forecast/actual feedback adapter | Partial (synthetic tests pass) | Joins ledger, delayed actuals and forecast context through guarded bounded monitor; see M3.6e for real replay. |
+| M3.6c | Forecast context capture | Verified for local replay | Saved cloud bin and simulated availability with forecast; Feast context remains. |
+| M3.6d | End-to-end feedback test | Synthetic verified | Ledger, context, delayed actuals and model-bound detector produced one synthetic alert; see M3.6e for real replay. |
+| M3.6e | Champion calibration and feedback replay | Integration verified | Champion v2 checksum-matched calibration; 3 historical labels joined with no alert on development period, not an independent test. |
 | M1.review | Independent Member 2 integration acceptance | In progress | R1–R7 addressed. R8 weather availability assumptions and environment/service verification remain. |
 | M1.clearsky-scale | P95 provenance (R7) | Done (tests pass) | New candidates freeze a scale from the first development training prefix and persist its configuration and sample window. Historical holdout exposure is disclosed in the model card. |
 | M1.raw-validation | Raw meter quarantine (R6) | Done (tests pass) | Invalid values and timestamps quarantine before aggregation. Original power text is available as raw_power. Core suite 217 passed, 1 skipped, 1 deselected. |
@@ -162,8 +163,7 @@ checks model hash, protected final-test window and training chronology.
 
 This adapter is not yet an end-to-end deployment: eligible local replay forecasts
 capture cloud-bin context with simulated availability, but Feast and missing-weather
-records may lack it. Original HRRR publication times remain unverified; no eligible
-post-training replay has been run, and alert state is not durable.
+records may lack it. Original HRRR publication times remain unverified; a three-hour post-training development-period integration replay was run; alert state is not durable.
 Do not describe this as a live plant feed or a verified real-data alert.
 
 ### Member 3 step 6a: forecast ledger
@@ -184,7 +184,7 @@ forecast availability. Identical retries are idempotent; conflicting records or
 storage errors produce HTTP 503. SQLite is for a local single-node demonstration;
 back up its writable file and configure a persistent mount for containers. When
 `SOLARCAST_FORECAST_DB` is unset, forecasts are not persisted. The feedback adapter can join labels and saved cloud context using calibrated bounds;
-an eligible real monitoring replay and durable alert state are not yet implemented. No live plant data is used.
+a three-hour real-data integration replay is verified; durable alert state remains unimplemented. No live plant data is used.
 
 ### Member 3 step 5: local operational monitoring
 
@@ -1317,3 +1317,5 @@ materialization, online query, skew/stale/null tests, feature repo commit in MLf
 - 2026-11-30 (M3.6c): Saved cloud bin and simulated HRRR availability alongside eligible local replay forecasts; ledger adapter accepts captured context. Real historical prediction for 2020-06-15 15:00 UTC returned 189.47717233311386 kWh with overcast context; this is an API check, not a post-training model evaluation. 34 focused tests and Ruff passed. Feast and missing weather retain null context; original HRRR publication time remains unverified.
 
 - 2026-11-30 (M3.6d): Tested the saved forecast ledger through the real bounded monitor with synthetic calibration, actuals and context. Two labels were visible, one pending, and one alert fired at the second label arrival. The champion model training ends 2021-09-17 23:00 UTC; downloaded meter data ends 2023-11-10 07:00 UTC. A matching champion calibration and its protected-test boundary must be verified before selecting a real monitoring period. 19 focused tests and Ruff passed.
+
+- 2026-11-30 (M3.6e): Downloaded champion v2 calibration from its MLflow run and verified SHA-256 `7a55edd3140066d8829f9169715db8a205457e758f348fe2b77126bbcaf1e8f9`; calibration bundle identity matched `92be7a3938f0f04ef6a3a1ee62726fcbb89f89837f1d77c7b527354d10aebf03`. Its protected final test is [2022-10-17 01:00 UTC, 2023-11-10 00:00 UTC). The champion's training ended 2021-09-17 23:00 UTC; forecast weather ends 2023-11-09 23:00 UTC, so no weather rows follow the protected window. A post-training, pre-protected integration replay for 2022-06-15 15:00?18:00 UTC saved three model forecasts and matched three actual labels at as-of 18:15; monitor returned evaluated, 3 visible, 0 excluded, 0 alerts and final_test_opened false. Forecasts: 188.589, 337.879, 455.612 kWh. These hours overlap the calibration development period; this is not independent performance evidence. Weather availability is simulated, not verified publication time. Artifacts are local and temporary: `tmp/champion_calibration/`, `tmp/run_feedback_demo.py`, and `tmp/feedback_demo_0d248e72f7774352876c91d4b466217c.sqlite`. With those artifacts present, reproduce from project root using `$env:PYTHONPATH='.'; .\tmp\review_env\Scripts\python.exe tmp/run_feedback_demo.py` (creates a new temporary ledger). No alert was fabricated.
