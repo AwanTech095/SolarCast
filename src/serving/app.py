@@ -26,6 +26,7 @@ from prometheus_client import (
 )
 
 from src.models.bundle import load_bundle
+from src.models.deviation import assign_operating_cloud_bin
 from src.serving.forecast_store import save_forecast
 
 LOGGER = logging.getLogger(__name__)
@@ -96,7 +97,14 @@ class ReplayPredictor:
         }
 
     def predict(self, issue_time: pd.Timestamp) -> tuple[float, list[str]]:
-        """Build the exact hour's features and predict from the saved bundle."""
+        """Return the saved model prediction and warnings."""
+        energy, warnings, _ = self.predict_with_context(issue_time)
+        return energy, warnings
+
+    def predict_with_context(
+        self, issue_time: pd.Timestamp
+    ) -> tuple[float, list[str], dict[str, Any] | None]:
+        """Capture eligible replay weather context alongside the model prediction."""
         if self.feature_source == "feast":
             query = {
                 "site_id": self.site_id,
@@ -142,7 +150,28 @@ class ReplayPredictor:
             warnings.append("weather_fallback_used")
         if row.get("solar_elevation_target_deg", 1) <= 0:
             warnings.append("night_forced_zero")
-        return prediction, warnings
+        context = None
+        if self.feature_source == "replay" and row.get("weather_missing", 1) == 0:
+            weather = self.weather
+            if "issue_time_utc" in weather.columns:
+                matching = weather[
+                    pd.to_datetime(weather["issue_time_utc"], utc=True) == issue_time
+                ]
+            else:
+                matching = weather.loc[weather.index == issue_time]
+            if len(matching) == 1 and "weather_available_at_utc" in matching.columns:
+                available = pd.to_datetime(matching.iloc[0]["weather_available_at_utc"], utc=True)
+                if (
+                    pd.notna(available)
+                    and available <= issue_time
+                    and pd.notna(row.get("tcdc_pct"))
+                ):
+                    context = {
+                        "forecast_cloud_bin": assign_operating_cloud_bin(row["tcdc_pct"], 0),
+                        "forecast_available_at_utc": available.isoformat(),
+                        "availability_basis": "simulated_hrrr_replay",
+                    }
+        return prediction, warnings, context
 
 
 def create_app(predictor: ReplayPredictor | None = None) -> Flask:
@@ -229,7 +258,7 @@ def create_app(predictor: ReplayPredictor | None = None) -> Flask:
         if payload["site_id"] != predictor.site_id:
             return jsonify({"error": "Unknown site_id"}), 400
         try:
-            energy, warnings = predictor.predict(issue)
+            energy, warnings, context = predictor.predict_with_context(issue)
         except LookupError:
             return jsonify({"error": "Replay features unavailable for this hour"}), 503
         except (ValueError, KeyError, OSError, subprocess.SubprocessError):
@@ -242,6 +271,7 @@ def create_app(predictor: ReplayPredictor | None = None) -> Flask:
             "interval_end_utc": (issue + pd.Timedelta(hours=1)).isoformat(),
             "predicted_energy_kwh": energy,
             "warnings": warnings,
+            "forecast_context": context,
         }
         store_path = os.environ.get("SOLARCAST_FORECAST_DB")
         if store_path:

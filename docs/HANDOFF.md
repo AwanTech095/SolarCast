@@ -1,7 +1,7 @@
 # SolarCast: Member 1 Handoff (living document)
 
 **Owner:** Emad (Member 1: Data, features, Feast, models, MLflow). **Review partner:** Member 2.
-**Last updated:** Member 3 feedback adapter (synthetic verification).
+**Last updated:** Member 3 forecast-time context capture.
 Anyone picking up this package should be able to continue from this file alone.
 
 ## 1. What this project is
@@ -35,6 +35,7 @@ Known spec quirk: the example repo tree mentions FastAPI, but the endpoint secti
 | M3.5 | API monitoring | Verified locally | Prometheus scraped API metrics, Grafana provisioned dashboard, and API-down alert fired. |
 | M3.6a | Replay forecast persistence | Done (tests pass) | Optional SQLite forecast ledger, immutable per site/hour/bundle; label joining and deviation monitoring remain. |
 | M3.6b | Forecast/actual feedback adapter | Partial (synthetic tests pass) | Joins ledger, delayed actuals and explicit forecast context through guarded bounded monitor; operational context capture and real replay remain. |
+| M3.6c | Forecast context capture | Verified for local replay | Saved cloud bin and simulated availability with forecast; Feast context and eligible post-training monitoring remain. |
 | M1.review | Independent Member 2 integration acceptance | In progress | R1–R7 addressed. R8 weather availability assumptions and environment/service verification remain. |
 | M1.clearsky-scale | P95 provenance (R7) | Done (tests pass) | New candidates freeze a scale from the first development training prefix and persist its configuration and sample window. Historical holdout exposure is disclosed in the model card. |
 | M1.raw-validation | Raw meter quarantine (R6) | Done (tests pass) | Invalid values and timestamps quarantine before aggregation. Original power text is available as raw_power. Core suite 217 passed, 1 skipped, 1 deselected. |
@@ -158,9 +159,10 @@ checks model hash, protected final-test window and training chronology.
 .\tmp\review_env\Scripts\python.exe -m pytest tests/test_feedback.py tests/test_deviation_workflow.py -q
 ```
 
-This adapter is not yet an end-to-end deployment: the API ledger does not capture
-cloud-bin context, no context provenance has been verified, no real eligible
-post-training replay has been run, and the in-memory alert state is not durable.
+This adapter is not yet an end-to-end deployment: eligible local replay forecasts
+capture cloud-bin context with simulated availability, but Feast and missing-weather
+records may lack it. Original HRRR publication times remain unverified; no eligible
+post-training replay has been run, and alert state is not durable.
 Do not describe this as a live plant feed or a verified real-data alert.
 
 ### Member 3 step 6a: forecast ledger
@@ -180,9 +182,8 @@ forecast, plus the real recording time; this time is not evidence of historic
 forecast availability. Identical retries are idempotent; conflicting records or
 storage errors produce HTTP 503. SQLite is for a local single-node demonstration;
 back up its writable file and configure a persistent mount for containers. When
-`SOLARCAST_FORECAST_DB` is unset, forecasts are not persisted. Actual-label joins,
-detector context (including daylight and cloud bin), calibrated alerts, and their
-durable state are not yet implemented. No live plant data is used.
+`SOLARCAST_FORECAST_DB` is unset, forecasts are not persisted. The feedback adapter can join labels and saved cloud context using calibrated bounds;
+an eligible real monitoring replay and durable alert state are not yet implemented. No live plant data is used.
 
 ### Member 3 step 5: local operational monitoring
 
@@ -1311,3 +1312,5 @@ materialization, online query, skew/stale/null tests, feature repo commit in MLf
 - 2026-11-30 (M3.6a): Added opt-in SQLite forecast persistence and failure/idempotency tests; 14 focused tests and Ruff passed. No actual joins or alert integration yet.
 
 - 2026-11-30 (M3.6b): Added bounded ledger/actual/context adapter invoking guarded monitor; 17 synthetic workflow tests passed. Forecast-time context capture and eligible real replay remain.
+
+- 2026-11-30 (M3.6c): Saved cloud bin and simulated HRRR availability alongside eligible local replay forecasts; ledger adapter accepts captured context. Real historical prediction for 2020-06-15 15:00 UTC returned 189.47717233311386 kWh with overcast context; this is an API check, not a post-training model evaluation. 34 focused tests and Ruff passed. Feast and missing weather retain null context; original HRRR publication time remains unverified.

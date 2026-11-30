@@ -15,7 +15,7 @@ from src.models.deviation_workflow import monitor_records
 def evaluate_ledger(
     ledger: Path,
     actuals: pd.DataFrame,
-    context: pd.DataFrame,
+    context: pd.DataFrame | None,
     config: dict[str, Any],
     bundle: Path,
     start: str,
@@ -27,12 +27,29 @@ def evaluate_ledger(
     Context must contain the original forecast cloud bin and its availability time;
     never substitute observed or later weather for forecast-time data.
     """
-    actuals, context = actuals.copy(), context.copy()
+    actuals = actuals.copy()
+    if context is not None:
+        context = context.copy()
     with sqlite3.connect(f"{ledger.resolve().as_uri()}?mode=ro", uri=True) as db:
         values = db.execute("SELECT record_json FROM forecasts").fetchall()
     forecasts = pd.DataFrame([json.loads(row[0]) for row in values])
     if forecasts.empty:
         raise ValueError("No forecasts are available in the ledger")
+    if context is None:
+        if "forecast_context" not in forecasts:
+            raise ValueError("Ledger has no captured forecast context")
+        rows = []
+        for _, forecast in forecasts.iterrows():
+            item = forecast["forecast_context"]
+            if isinstance(item, dict):
+                rows.append(
+                    {
+                        "site_id": forecast["site_id"],
+                        "interval_start_utc": forecast["interval_start_utc"],
+                        **item,
+                    }
+                )
+        context = pd.DataFrame(rows)
     required_context = {
         "site_id",
         "interval_start_utc",

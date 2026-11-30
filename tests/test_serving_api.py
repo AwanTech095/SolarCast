@@ -16,15 +16,19 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     estimator = DummyRegressor(strategy="constant", constant=12.0)
     estimator.fit([[1.0], [2.0]], [12.0, 12.0])
     bundle = ModelBundle(
-        estimator=estimator, feature_names=["solar_elevation_target_deg"],
-        training_window={}, data_hashes={}, mlflow_run_id="fixture-run",
+        estimator=estimator,
+        feature_names=["solar_elevation_target_deg"],
+        training_window={},
+        data_hashes={},
+        mlflow_run_id="fixture-run",
         feature_config={"site_id": "2107"},
     )
     bundle_path = save_bundle(bundle, tmp_path / "bundle.joblib")
     hour = pd.Timestamp("2021-06-01T12:00:00Z")
     for name in ("hourly.parquet", "quarter_hourly.parquet", "hrrr_forecast_features.parquet"):
         pd.DataFrame({"site_id": ["2107"], "interval_start_utc": [hour]}).to_parquet(
-            tmp_path / name, index=False,
+            tmp_path / name,
+            index=False,
         )
 
     def build_features(self, issue_times, **sources):
@@ -44,30 +48,45 @@ def test_endpoints_use_saved_model_and_interval(client) -> None:
     info = client.get("/model-info").get_json()
     assert info["model_version"] == "fixture-version"
     assert info["mlflow_run_id"] == "fixture-run"
-    response = client.post("/predict", json={
-        "site_id": "2107", "issue_time_utc": "2021-06-01T12:00:00Z",
-    })
+    response = client.post(
+        "/predict",
+        json={
+            "site_id": "2107",
+            "issue_time_utc": "2021-06-01T12:00:00Z",
+        },
+    )
     assert response.status_code == 200
     assert response.json["predicted_energy_kwh"] == 12.0
     assert response.json["interval_end_utc"] == "2021-06-01T13:00:00+00:00"
     assert response.json["warnings"] == ["weather_missing"]
 
 
-@pytest.mark.parametrize("payload", [
-    {}, {"site_id": "other", "issue_time_utc": "2021-06-01T12:00:00Z"},
-    {"site_id": "2107", "issue_time_utc": "2021-06-01T12:00:00"},
-    {"site_id": "2107", "issue_time_utc": "2021-06-01T12:15:00Z"},
-    {"site_id": "2107", "issue_time_utc": "invalid"},
-    {"site_id": "2107", "issue_time_utc": "2021-06-01T12:00:00+05:00"},
-])
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"site_id": "other", "issue_time_utc": "2021-06-01T12:00:00Z"},
+        {"site_id": "2107", "issue_time_utc": "2021-06-01T12:00:00"},
+        {"site_id": "2107", "issue_time_utc": "2021-06-01T12:15:00Z"},
+        {"site_id": "2107", "issue_time_utc": "invalid"},
+        {"site_id": "2107", "issue_time_utc": "2021-06-01T12:00:00+05:00"},
+    ],
+)
 def test_bad_request_returns_400(client, payload) -> None:
     assert client.post("/predict", json=payload).status_code == 400
 
 
 def test_missing_hour_and_model_return_503(client, monkeypatch) -> None:
-    assert client.post("/predict", json={
-        "site_id": "2107", "issue_time_utc": "2021-06-01T13:00:00Z",
-    }).status_code == 503
+    assert (
+        client.post(
+            "/predict",
+            json={
+                "site_id": "2107",
+                "issue_time_utc": "2021-06-01T13:00:00Z",
+            },
+        ).status_code
+        == 503
+    )
     monkeypatch.delenv("SOLARCAST_BUNDLE_PATH", raising=False)
     unavailable = create_app().test_client()
     assert unavailable.get("/health").status_code == 503
@@ -77,9 +96,16 @@ def test_missing_hour_and_model_return_503(client, monkeypatch) -> None:
 def test_malformed_json_and_nonfinite_prediction(client, monkeypatch) -> None:
     assert client.post("/predict", data="{", content_type="application/json").status_code == 400
     monkeypatch.setattr(ModelBundle, "predict", lambda *_: [float("nan")])
-    assert client.post("/predict", json={
-        "site_id": "2107", "issue_time_utc": "2021-06-01T12:00:00Z",
-    }).status_code == 503
+    assert (
+        client.post(
+            "/predict",
+            json={
+                "site_id": "2107",
+                "issue_time_utc": "2021-06-01T12:00:00Z",
+            },
+        ).status_code
+        == 503
+    )
 
 
 def test_mismatched_site_sources_rejected(tmp_path: Path) -> None:
@@ -88,7 +114,8 @@ def test_mismatched_site_sources_rejected(tmp_path: Path) -> None:
     model = save_bundle(bundle, tmp_path / "bundle.joblib")
     for name in ("hourly.parquet", "quarter_hourly.parquet", "hrrr_forecast_features.parquet"):
         pd.DataFrame({"site_id": ["different"], "interval_start_utc": ["2021-01-01Z"]}).to_parquet(
-            tmp_path / name, index=False,
+            tmp_path / name,
+            index=False,
         )
     with pytest.raises(ValueError, match="model site"):
         ReplayPredictor(model, tmp_path, None)
@@ -128,3 +155,36 @@ def test_prediction_recorded_and_failed_write_rejected(client, monkeypatch, tmp_
         assert db.execute("SELECT COUNT(*) FROM forecasts").fetchone()[0] == 1
     monkeypatch.setenv("SOLARCAST_FORECAST_DB", str(tmp_path / "missing" / "file.sqlite"))
     assert client.post("/predict", json=request).status_code == 503
+
+
+def test_forecast_context_is_saved_with_matching_weather(client, monkeypatch, tmp_path) -> None:
+    """Save the same forecast cloud bin and simulated availability as the features."""
+    import json
+    import sqlite3
+
+    hour = pd.Timestamp("2021-06-01T12:00:00Z")
+    predictor = client.application.view_functions["predict"].__closure__
+    predictor = next(
+        c.cell_contents for c in predictor if isinstance(c.cell_contents, ReplayPredictor)
+    )
+    predictor.weather = pd.DataFrame(
+        {"issue_time_utc": [hour], "weather_available_at_utc": [hour - pd.Timedelta(hours=2)]}
+    )
+    monkeypatch.setattr(
+        ModelBundle,
+        "build_features",
+        lambda *args, **kwargs: pd.DataFrame(
+            {"solar_elevation_target_deg": [30.0], "weather_missing": [0], "tcdc_pct": [50.0]}
+        ),
+    )
+    path = tmp_path / "ledger.sqlite"
+    monkeypatch.setenv("SOLARCAST_FORECAST_DB", str(path))
+    response = client.post("/predict", json={"site_id": "2107", "issue_time_utc": hour.isoformat()})
+    assert response.status_code == 200
+    with sqlite3.connect(path) as db:
+        record = json.loads(db.execute("SELECT record_json FROM forecasts").fetchone()[0])
+    assert record["forecast_context"] == {
+        "forecast_cloud_bin": "mixed",
+        "forecast_available_at_utc": "2021-06-01T10:00:00+00:00",
+        "availability_basis": "simulated_hrrr_replay",
+    }
