@@ -1,7 +1,7 @@
 # SolarCast: Member 1 Handoff (living document)
 
 **Owner:** Emad (Member 1: Data, features, Feast, models, MLflow). **Review partner:** Member 2.
-**Last updated:** Kubernetes API scaling verified after runtime recovery.
+**Last updated:** AWS cloud deployment preparation.
 Anyone picking up this package should be able to continue from this file alone.
 
 ## 1. What this project is
@@ -39,6 +39,7 @@ Known spec quirk: the example repo tree mentions FastAPI, but the endpoint secti
 | M3.6d | End-to-end feedback test | Synthetic verified | Ledger, context, delayed actuals and model-bound detector produced one synthetic alert; see M3.6e for real replay. |
 | M3.6e | Champion calibration and feedback replay | Integration verified | Champion v2 checksum-matched calibration; 3 historical labels joined with no alert on development period, not an independent test. |
 | M3.7 | Kubernetes API serving | Verified locally | One replica served a prediction; after Docker restart, two replicas became ready and the service listed both. Scaled to zero after test. |
+| M3.8 | AWS cloud deployment | Not started | Account, region and budget needed; preparation and remaining work in docs/cloud_deployment_plan.md. |
 | M1.review | Independent Member 2 integration acceptance | In progress | R1–R7 addressed. R8 weather availability assumptions and environment/service verification remain. |
 | M1.clearsky-scale | P95 provenance (R7) | Done (tests pass) | New candidates freeze a scale from the first development training prefix and persist its configuration and sample window. Historical holdout exposure is disclosed in the model card. |
 | M1.raw-validation | Raw meter quarantine (R6) | Done (tests pass) | Invalid values and timestamps quarantine before aggregation. Original power text is available as raw_power. Core suite 217 passed, 1 skipped, 1 deselected. |
@@ -1356,3 +1357,5 @@ materialization, online query, skew/stale/null tests, feature repo commit in MLf
 - 2026-11-30 (M3.7 recovery): Second pod remained ContainerCreating; after scale-to-zero the first pod was stuck Terminating with KillPodSandbox DeadlineExceeded. No active Kubeflow workflow resources were found. `docker restart solarcast-control-plane` failed: "tried to kill container, but did not receive an exit event"; subsequent Kubernetes requests returned EOF/deadline exceeded. Docker Desktop engine restart is needed before retrying; it also interrupts other Docker containers. No scaling success claimed.
 
 - 2026-11-30 (M3.7 scaling): After the user restarted Docker Desktop, the node became Ready. The API deployment successfully rolled out two ready replicas, the service listed both pod IPs, and an API health check returned OK. Scaled the deployment to zero after the check. Earlier single-replica prediction succeeded; two-replica prediction load balancing was not measured.
+
+- 2026-11-30 (M3.8 preparation): Reviewed course cloud requirements and documented proposed AWS deployment and prerequisites. No cloud resource created, endpoint deployed, or costs incurred by this preparation.
