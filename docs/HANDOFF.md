@@ -1,7 +1,7 @@
 # SolarCast: Member 1 Handoff (living document)
 
 **Owner:** Emad (Member 1: Data, features, Feast, models, MLflow). **Review partner:** Member 2.
-**Last updated:** AWS cloud draft and preliminary cost estimate.
+**Last updated:** Local resource-constrained cloud preflight.
 Anyone picking up this package should be able to continue from this file alone.
 
 ## 1. What this project is
@@ -1384,3 +1384,5 @@ materialization, online query, skew/stale/null tests, feature repo commit in MLf
 - 2026-12-04 (M3.8): Added a local cloud artifact integrity preflight, verified champion and three replay files, and tested altered/missing/path traversal cases. User reports $5 budget set; no cloud resources launched. Exact cost and deploy remain open.
 
 - 2026-12-04 (M3.8 preparation): Added S3 bootstrap with champion/data checksums, a cloud Dockerfile and zero-task Fargate template, locally tested using fake S3 and real model/data (HTTP 200, 189.47717233311386 kWh); 5 focused tests and Ruff passed. AWS price-list compute plus one IPv4 is $3.5568 for 96h, excluding storage/logs/network/retries. User reports $5 budget; no resources created or AWS validation. See docs/cloud_deployment_plan.md for security, eligibility, costs and cleanup gaps.
+
+- 2026-12-04 (M3.8 preflight): Ran the cloud image locally with 0.5 CPU and 2 GiB RAM, mounting the verified champion and replay data through a fake S3 client. Hash validation passed and prediction returned HTTP 200 / 189.47717233311386 kWh. No AWS credentials, resources, deployments or costs were used. The user reports the $5 AWS Budget was created; independent verification is pending. AWS console access, actual task launch, real S3/ECR connectivity, authentication/TLS and complete cost validation remain.
