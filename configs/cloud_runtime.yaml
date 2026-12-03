@@ -1,0 +1,14 @@
+# Champion v2 replay assets; S3 objects are relative to SOLARCAST_S3_PREFIX.
+artifacts:
+  - key: bundle/bundle.joblib
+    destination: bundle/bundle.joblib
+    sha256: 92be7a3938f0f04ef6a3a1ee62726fcbb89f89837f1d77c7b527354d10aebf03
+  - key: data/hourly.parquet
+    destination: data/hourly.parquet
+    sha256: f9157a5dd5c4378823880c43da6e586c046d09debab99d99be20cf9041105cb6
+  - key: data/quarter_hourly.parquet
+    destination: data/quarter_hourly.parquet
+    sha256: 7c488a111f2eb7b5502f33d3c377bd5f4414b9e06753171efac7771f8c6cb57a
+  - key: data/hrrr_forecast_features.parquet
+    destination: data/hrrr_forecast_features.parquet
+    sha256: fbc02d8bbbbdb9de818fbdd607cf9e54d7c7177e69d4ebb6d04a91e66360024f

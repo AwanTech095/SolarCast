@@ -1,7 +1,7 @@
 # SolarCast: Member 1 Handoff (living document)
 
 **Owner:** Emad (Member 1: Data, features, Feast, models, MLflow). **Review partner:** Member 2.
-**Last updated:** Local cloud-artifact preflight.
+**Last updated:** AWS cloud draft and preliminary cost estimate.
 Anyone picking up this package should be able to continue from this file alone.
 
 ## 1. What this project is
@@ -39,7 +39,7 @@ Known spec quirk: the example repo tree mentions FastAPI, but the endpoint secti
 | M3.6d | End-to-end feedback test | Synthetic verified | Ledger, context, delayed actuals and model-bound detector produced one synthetic alert; see M3.6e for real replay. |
 | M3.6e | Champion calibration and feedback replay | Integration verified | Champion v2 checksum-matched calibration; 3 historical labels joined with no alert on development period, not an independent test. |
 | M3.7 | Kubernetes API serving | Verified locally | One replica served a prediction; after Docker restart, two replicas became ready and the service listed both. Scaled to zero after test. |
-| M3.8 | AWS cloud deployment | In progress | User reports $5 monthly budget created and requests service through Sunday; local artifact preflight passed. Pricing, deployment and verification remain. |
+| M3.8 | AWS cloud deployment | In progress | Draft zero-task Fargate template and locally tested bootstrap; preliminary compute/IP cost $3.5568 per 96h; AWS validation and deployment remain. |
 | M1.review | Independent Member 2 integration acceptance | In progress | R1–R7 addressed. R8 weather availability assumptions and environment/service verification remain. |
 | M1.clearsky-scale | P95 provenance (R7) | Done (tests pass) | New candidates freeze a scale from the first development training prefix and persist its configuration and sample window. Historical holdout exposure is disclosed in the model card. |
 | M1.raw-validation | Raw meter quarantine (R6) | Done (tests pass) | Invalid values and timestamps quarantine before aggregation. Original power text is available as raw_power. Core suite 217 passed, 1 skipped, 1 deselected. |
@@ -1382,3 +1382,5 @@ materialization, online query, skew/stale/null tests, feature repo commit in MLf
 - 2026-11-30 (M3.8 preparation): Reviewed course cloud requirements and documented proposed AWS deployment and prerequisites. No cloud resource created, endpoint deployed, or costs incurred by this preparation.
 
 - 2026-12-04 (M3.8): Added a local cloud artifact integrity preflight, verified champion and three replay files, and tested altered/missing/path traversal cases. User reports $5 budget set; no cloud resources launched. Exact cost and deploy remain open.
+
+- 2026-12-04 (M3.8 preparation): Added S3 bootstrap with champion/data checksums, a cloud Dockerfile and zero-task Fargate template, locally tested using fake S3 and real model/data (HTTP 200, 189.47717233311386 kWh); 5 focused tests and Ruff passed. AWS price-list compute plus one IPv4 is $3.5568 for 96h, excluding storage/logs/network/retries. User reports $5 budget; no resources created or AWS validation. See docs/cloud_deployment_plan.md for security, eligibility, costs and cleanup gaps.
