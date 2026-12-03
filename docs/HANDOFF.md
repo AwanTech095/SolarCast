@@ -1,7 +1,7 @@
 # SolarCast: Member 1 Handoff (living document)
 
 **Owner:** Emad (Member 1: Data, features, Feast, models, MLflow). **Review partner:** Member 2.
-**Last updated:** Local resource-constrained cloud preflight.
+**Last updated:** AWS CloudShell and template preflight.
 Anyone picking up this package should be able to continue from this file alone.
 
 ## 1. What this project is
@@ -149,9 +149,8 @@ report actual results and retain the eligible baseline/champion. Do not promise 
 
 ### Member 3 step 8: cloud preparation
 
-The user reports a new AWS Free plan with $100 credit and a $5 monthly budget;
-the budget creation has not been independently verified because the browser
-window was minimized. The target is availability through Sunday, 6 December 2026.
+The AWS console showed a Free plan with $100 credit and the SolarCast $5 monthly
+budget was independently verified. The target is availability through Sunday, 6 December 2026.
 A $5 planning target covers the demo and retries; it is not an automatic cap.
 No AWS resources have been created by this step. The exact cost, account permissions,
 cloud artifacts delivery and cloud deployment remain to be verified.
@@ -1386,3 +1385,7 @@ materialization, online query, skew/stale/null tests, feature repo commit in MLf
 - 2026-12-04 (M3.8 preparation): Added S3 bootstrap with champion/data checksums, a cloud Dockerfile and zero-task Fargate template, locally tested using fake S3 and real model/data (HTTP 200, 189.47717233311386 kWh); 5 focused tests and Ruff passed. AWS price-list compute plus one IPv4 is $3.5568 for 96h, excluding storage/logs/network/retries. User reports $5 budget; no resources created or AWS validation. See docs/cloud_deployment_plan.md for security, eligibility, costs and cleanup gaps.
 
 - 2026-12-04 (M3.8 preflight): Ran the cloud image locally with 0.5 CPU and 2 GiB RAM, mounting the verified champion and replay data through a fake S3 client. Hash validation passed and prediction returned HTTP 200 / 189.47717233311386 kWh. No AWS credentials, resources, deployments or costs were used. The user reports the $5 AWS Budget was created; independent verification is pending. AWS console access, actual task launch, real S3/ECR connectivity, authentication/TLS and complete cost validation remain.
+
+- 2026-12-04 (M3.8 AWS preflight): Verified the $5 SolarCast monthly budget exists. AWS CloudShell in eu-north-1 authenticated to the new account, default VPC and public subnets were available, Docker worked, the feature branch was cloned and CloudFormation validate-template accepted infra/ecs-replay.json. Started a Docker base image build in CloudShell with output at /tmp/solarcast-base-build.log; completion not yet verified. No S3 bucket, ECR repository, Fargate service, model/data upload or billable workload was created in this step.
+
+- 2026-12-04 (M3.8 packaging): Prepared `tmp/solarcast-cloud-assets-75d3621e917c4b9eae08ad0a52420cc3.zip` containing only the verified champion bundle and three replay parquet files, 7,551,261 bytes, SHA-256 `e59261f83653e87e232090955c8f0ad3a4f0ff036de9bfc365e4acf559c9a282`. Archive integrity passed. It has not been uploaded; no AWS billable service has been started. CloudShell build was still running at last observation.
