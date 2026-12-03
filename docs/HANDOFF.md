@@ -1,7 +1,7 @@
 # SolarCast: Member 1 Handoff (living document)
 
 **Owner:** Emad (Member 1: Data, features, Feast, models, MLflow). **Review partner:** Member 2.
-**Last updated:** AWS cloud deployment preparation.
+**Last updated:** Local cloud-artifact preflight.
 Anyone picking up this package should be able to continue from this file alone.
 
 ## 1. What this project is
@@ -39,7 +39,7 @@ Known spec quirk: the example repo tree mentions FastAPI, but the endpoint secti
 | M3.6d | End-to-end feedback test | Synthetic verified | Ledger, context, delayed actuals and model-bound detector produced one synthetic alert; see M3.6e for real replay. |
 | M3.6e | Champion calibration and feedback replay | Integration verified | Champion v2 checksum-matched calibration; 3 historical labels joined with no alert on development period, not an independent test. |
 | M3.7 | Kubernetes API serving | Verified locally | One replica served a prediction; after Docker restart, two replicas became ready and the service listed both. Scaled to zero after test. |
-| M3.8 | AWS cloud deployment | Not started | Account, region and budget needed; preparation and remaining work in docs/cloud_deployment_plan.md. |
+| M3.8 | AWS cloud deployment | In progress | User reports $5 monthly budget created and requests service through Sunday; local artifact preflight passed. Pricing, deployment and verification remain. |
 | M1.review | Independent Member 2 integration acceptance | In progress | R1–R7 addressed. R8 weather availability assumptions and environment/service verification remain. |
 | M1.clearsky-scale | P95 provenance (R7) | Done (tests pass) | New candidates freeze a scale from the first development training prefix and persist its configuration and sample window. Historical holdout exposure is disclosed in the model card. |
 | M1.raw-validation | Raw meter quarantine (R6) | Done (tests pass) | Invalid values and timestamps quarantine before aggregation. Original power text is available as raw_power. Core suite 217 passed, 1 skipped, 1 deselected. |
@@ -146,6 +146,27 @@ report actual results and retain the eligible baseline/champion. Do not promise 
 | MLflow Lineage & Provenance Resolver | `src/models/lineage.py`, `docs/mlflow_lineage.md`, `scripts/resolve_run.py`, `reports/model_registry_status.json` | Built (Resolves runs or champion alias to code commit, dirty status, data/manifest hashes, schema version/hash, bundle hash; reports [OK]/[MISMATCH]/[NOT RECORDED]) |
 
 ## 6. How to run (fill in as built)
+
+### Member 3 step 8: cloud preparation
+
+The user reports a new AWS Free plan with $100 credit and a $5 monthly budget;
+the budget creation has not been independently verified because the browser
+window was minimized. The target is availability through Sunday, 6 December 2026.
+A $5 planning target covers the demo and retries; it is not an automatic cap.
+No AWS resources have been created by this step. The exact cost, account permissions,
+cloud artifacts delivery and cloud deployment remain to be verified.
+
+Verify the champion v2 and three replay parquet files locally before cloud work:
+
+```powershell
+.\tmp\review_env\Scripts\python.exe -m scripts.check_cloud_artifacts
+.\tmp\review_env\Scripts\python.exe -m pytest tests/test_cloud_artifacts.py -q
+```
+
+All four checks and the fixture test passed. `configs/cloud_artifacts.yaml` binds
+the known bundle and data hashes; a new champion requires a reviewed update. This
+check does not authenticate AWS, upload files, or prove an image can start in AWS.
+See `docs/cloud_deployment_plan.md` for further prerequisites and limitations.
 
 ### Member 3 step 7: local Kubernetes API and scaling
 
@@ -1359,3 +1380,5 @@ materialization, online query, skew/stale/null tests, feature repo commit in MLf
 - 2026-11-30 (M3.7 scaling): After the user restarted Docker Desktop, the node became Ready. The API deployment successfully rolled out two ready replicas, the service listed both pod IPs, and an API health check returned OK. Scaled the deployment to zero after the check. Earlier single-replica prediction succeeded; two-replica prediction load balancing was not measured.
 
 - 2026-11-30 (M3.8 preparation): Reviewed course cloud requirements and documented proposed AWS deployment and prerequisites. No cloud resource created, endpoint deployed, or costs incurred by this preparation.
+
+- 2026-12-04 (M3.8): Added a local cloud artifact integrity preflight, verified champion and three replay files, and tested altered/missing/path traversal cases. User reports $5 budget set; no cloud resources launched. Exact cost and deploy remain open.
