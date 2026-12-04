@@ -1,13 +1,20 @@
 {
-  "title": "SolarCast API",
+  "title": "SolarCast | Service overview",
+  "description": "Operational monitoring for the historical replay API. This dashboard does not show forecast accuracy or actual generation.",
+  "tags": ["SolarCast", "monitoring"],
+  "refresh": "30s",
+  "time": {"from": "now-1h", "to": "now"},
   "uid": "solarcast-api",
   "schemaVersion": 39,
   "version": 1,
   "panels": [
     {
       "id": 1,
-      "title": "API availability",
-      "type": "timeseries",
+      "title": "API status",
+      "description": "Whether Prometheus can reach the SolarCast API. 1 means reachable; 0 means unreachable.",
+      "type": "stat",
+      "fieldConfig": {"defaults": {"min": 0, "max": 1, "thresholds": {"mode": "absolute", "steps": [{"color": "red", "value": null}, {"color": "green", "value": 1}]}, "mappings": [{"type": "value", "options": {"0": {"text": "DOWN"}, "1": {"text": "UP"}}}]}, "overrides": []},
+      "options": {"colorMode": "background", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}},
       "gridPos": {
         "h": 8,
         "w": 12,
@@ -21,6 +28,7 @@
       "targets": [
         {
           "expr": "up{job=\"solarcast\"}",
+          "legendFormat": "{{instance}}",
           "refId": "A"
         }
       ]
@@ -28,6 +36,7 @@
     {
       "id": 2,
       "title": "Requests per second",
+      "description": "Rate of API requests over the previous five minutes, grouped by endpoint and status. Needs at least two scrapes.",
       "type": "timeseries",
       "gridPos": {
         "h": 8,
@@ -42,6 +51,7 @@
       "targets": [
         {
           "expr": "sum by (endpoint, status) (rate(solarcast_http_requests_total[5m]))",
+          "legendFormat": "{{endpoint}} · HTTP {{status}}",
           "refId": "A"
         }
       ]
@@ -49,18 +59,21 @@
     {
       "id": 3,
       "title": "Prediction requests",
+      "description": "Cumulative prediction requests by HTTP status for the current API process. Counters reset when it restarts.",
       "type": "timeseries",
       "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8},
       "datasource": {"type": "prometheus", "uid": "prometheus"},
-      "targets": [{"expr": "sum by (status) (solarcast_http_requests_total{endpoint=\"predict\"})", "refId": "A"}]
+      "targets": [{"expr": "sum by (status) (solarcast_http_requests_total{endpoint=\"predict\"})", "legendFormat": "HTTP {{status}}", "refId": "A"}]
     },
     {
       "id": 4,
       "title": "Mean prediction latency (seconds)",
+      "description": "Average response time over the previous five minutes; may be empty when there are no prediction requests.",
       "type": "timeseries",
       "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8},
       "datasource": {"type": "prometheus", "uid": "prometheus"},
-      "targets": [{"expr": "rate(solarcast_http_request_duration_seconds_sum{endpoint=\"predict\"}[5m]) / rate(solarcast_http_request_duration_seconds_count{endpoint=\"predict\"}[5m])", "refId": "A"}]
+      "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []},
+      "targets": [{"expr": "rate(solarcast_http_request_duration_seconds_sum{endpoint=\"predict\"}[5m]) / rate(solarcast_http_request_duration_seconds_count{endpoint=\"predict\"}[5m])", "legendFormat": "Mean prediction time", "refId": "A"}]
     }
   ]
 }
