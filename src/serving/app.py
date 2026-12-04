@@ -15,7 +15,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from flask import Flask, Response, g, jsonify, request
+from flask import Flask, Response, g, jsonify, request, send_from_directory
 from mlflow.exceptions import MlflowException
 from prometheus_client import (
     CONTENT_TYPE_LATEST,
@@ -177,6 +177,12 @@ class ReplayPredictor:
 def create_app(predictor: ReplayPredictor | None = None) -> Flask:
     """Create the API, reporting unavailable dependencies through health checks."""
     app = Flask(__name__)
+
+    @app.get("/")
+    def home() -> Response:
+        """Serve the historical replay interface."""
+        return send_from_directory(Path(__file__).parent / "static", "index.html")
+
     registry = CollectorRegistry()
     requests_total = Counter(
         "solarcast_http_requests_total", "API requests", ["endpoint", "status"], registry=registry

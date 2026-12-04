@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SolarCast | Energy forecast</title>
+  <style>
+    :root{font-family:system-ui,sans-serif;color:#172b31;background:#f1f6f3}*{box-sizing:border-box}body{margin:0}header{background:#153e3a;color:white;padding:24px max(6vw,20px)}header strong{font-size:1.3rem}header span{float:right;color:#bee4c9}main{max-width:1000px;margin:48px auto;padding:0 20px}h1{font-size:clamp(2rem,5vw,3.3rem);margin:0 0 12px}p{line-height:1.55;color:#526b6a}.badge{display:inline-block;background:#d8f0df;color:#246240;padding:6px 12px;border-radius:20px;font-weight:600;font-size:.8rem}.grid{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:28px}.card{background:white;border:1px solid #dbe8e1;border-radius:16px;padding:26px;box-shadow:0 6px 24px #163b2f0a}label{display:block;font-weight:650;margin:20px 0 8px}input,button{width:100%;padding:13px;border-radius:8px;font:inherit}input{border:1px solid #a9beb3}button{border:0;background:#176b4c;color:white;font-weight:700;margin-top:22px;cursor:pointer}button:disabled{opacity:.6}.value{font-size:3rem;font-weight:750;color:#176b4c;margin:15px 0}.details{font-size:.9rem;line-height:1.8;overflow-wrap:anywhere}.error{color:#a02a25}.note{border-left:3px solid #d6a52e;padding-left:15px;font-size:.9rem}@media(max-width:650px){.grid{grid-template-columns:1fr}header span{float:none;display:block;margin-top:5px}}
+  </style>
+</head>
+<body>
+<header><strong>☀ SolarCast</strong><span>Historical forecasting demo</span></header>
+<main>
+  <span class="badge">ONE SITE · HOURLY FORECAST</span>
+  <h1>See solar energy forecasts</h1>
+  <p>Explore a forecast for a past hour using our trained model and archived weather and production data.</p>
+  <div class="grid">
+    <section class="card">
+      <h2>Request a forecast</h2>
+      <form id="forecast-form">
+        <label for="site">Solar site</label><input id="site" value="2107" readonly>
+        <label for="hour">Forecast hour (UTC)</label><input id="hour" type="datetime-local" value="2020-06-15T15:00" step="3600" required>
+        <p class="note">The default is a tested historical example. Choose an exact hour with available archived data; other dates may not be available.</p>
+        <button id="submit" type="submit">Generate forecast →</button>
+      </form>
+    </section>
+    <section class="card" aria-live="polite">
+      <h2>Forecast result</h2>
+      <div id="result"><p>Your forecast will appear here after you submit a request.</p></div>
+    </section>
+  </div>
+  <p class="note">This is a historical replay, not a live plant feed. Weather forecast availability uses an assumed two-hour delay; original release times remain unverified.</p>
+</main>
+<script>
+const form=document.getElementById('forecast-form'), result=document.getElementById('result'), button=document.getElementById('submit');
+const line=(label,value)=>{const row=document.createElement('div'); const name=document.createElement('strong'); name.textContent=label+': '; row.append(name,document.createTextNode(value)); return row;};
+form.addEventListener('submit',async event=>{event.preventDefault();button.disabled=true;result.textContent='Calculating forecast…';
+ try {const hour=document.getElementById('hour').value;if(!/^\d{4}-\d{2}-\d{2}T\d{2}:00$/.test(hour))throw new Error('Choose an exact hour in UTC.');
+ const response=await fetch('/predict',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({site_id:'2107',issue_time_utc:hour+':00Z'})}); const data=await response.json();
+ if(!response.ok)throw new Error(data.error || data.message || 'Forecast unavailable for this hour. Try the default example.');
+ result.replaceChildren(); const value=document.createElement('div'); value.className='value';value.textContent=Number(data.predicted_energy_kwh).toFixed(2)+' kWh';result.append(value);
+ const details=document.createElement('div');details.className='details';details.append(line('Site',data.site_id),line('Interval starts (UTC)',data.interval_start_utc),line('Interval ends (UTC)',data.interval_end_utc),line('Model version',String(data.model_version)),line('Mode','Historical replay'));result.append(details);
+ if(data.warnings && data.warnings.length)result.append(line('Warnings',data.warnings.join(', ')));
+ }catch(error){result.replaceChildren();const message=document.createElement('p');message.className='error';message.textContent=error.message;result.append(message);}finally{button.disabled=false;}});
+</script>
+</body>
+</html>

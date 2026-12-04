@@ -61,6 +61,14 @@ def test_endpoints_use_saved_model_and_interval(client) -> None:
     assert response.json["warnings"] == ["weather_missing"]
 
 
+def test_home_serves_replay_interface(client) -> None:
+    """The user interface is available from the same service as the API."""
+    response = client.get("/")
+    assert response.status_code == 200
+    assert b"Historical forecasting demo" in response.data
+    assert b"/predict" in response.data
+
+
 @pytest.mark.parametrize(
     "payload",
     [
