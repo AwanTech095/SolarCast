@@ -1,0 +1,15 @@
+services:
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    ports:
+      - "127.0.0.1:19090:9090"
+    volumes:
+      - ./monitoring/prometheus-aws.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - ./tmp/aws-monitoring:/etc/prometheus/targets:ro
+  grafana:
+    image: grafana/grafana:11.3.1
+    ports:
+      - "127.0.0.1:13000:3000"
+    volumes:
+      - ./monitoring/grafana:/etc/grafana/provisioning:ro

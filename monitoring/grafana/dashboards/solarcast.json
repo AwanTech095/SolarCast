@@ -45,6 +45,22 @@
           "refId": "A"
         }
       ]
+    },
+    {
+      "id": 3,
+      "title": "Prediction requests",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [{"expr": "sum by (status) (solarcast_http_requests_total{endpoint=\"predict\"})", "refId": "A"}]
+    },
+    {
+      "id": 4,
+      "title": "Mean prediction latency (seconds)",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [{"expr": "rate(solarcast_http_request_duration_seconds_sum{endpoint=\"predict\"}[5m]) / rate(solarcast_http_request_duration_seconds_count{endpoint=\"predict\"}[5m])", "refId": "A"}]
     }
   ]
 }
