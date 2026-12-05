@@ -1,0 +1,140 @@
+name: Approved AWS replay release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: solarcast-aws-release
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    name: Quality gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r requirements-ci.txt
+      - run: python -m ruff check . --exclude tools
+      - run: python -m pytest -m "not network and not artifact" -q
+
+  deploy:
+    name: Verify approved model, build and deploy
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: solarcast-production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: eu-north-1
+      AWS_EC2_METADATA_DISABLED: 'true'
+      DVC_NO_ANALYTICS: 'true'
+      MLFLOW_TRACKING_URI: https://dagshub.com/AwanTech095/SolarCast.mlflow
+      MLFLOW_TRACKING_USERNAME: ${{ vars.DAGSHUB_USERNAME }}
+      MLFLOW_TRACKING_PASSWORD: ${{ secrets.DAGSHUB_MLFLOW_TOKEN }}
+      SOLARCAST_ROLE_ARN: ${{ vars.SOLARCAST_AWS_ROLE_ARN }}
+      SOLARCAST_CLUSTER: solarcast-replay-Cluster-d55afvhMpWmo
+      SOLARCAST_SERVICE: solarcast-replay-Service-lZRqC9lXmGTD
+      SOLARCAST_ECR: 942144036583.dkr.ecr.eu-north-1.amazonaws.com/solarcast-replay
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Require release configuration
+        run: |
+          test -n "$SOLARCAST_ROLE_ARN"
+          test -n "$MLFLOW_TRACKING_USERNAME"
+          test -n "$MLFLOW_TRACKING_PASSWORD"
+      - name: Install isolated tools
+        run: |
+          python -m pip install -r requirements-ci.txt
+          python -m venv .venv-dvc
+          .venv-dvc/bin/python -m pip install -r requirements-dvc.txt
+      - name: Restore historical snapshot
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.DAGSHUB_DVC_TOKEN }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DAGSHUB_DVC_TOKEN }}
+        run: |
+          test -n "$AWS_ACCESS_KEY_ID"
+          .venv-dvc/bin/dvc pull -r team data/raw.dvc data/processed.dvc models/solarcast_f1_bundle.joblib.dvc
+          python scripts/verify_snapshot.py
+      - name: Verify approved registry champion and exact cloud artifacts
+        run: |
+          python -m scripts.verify_cloud_release --output tmp/api_champion/bundle/bundle.joblib
+          python -m scripts.check_cloud_artifacts
+          python -m pytest -m "artifact and not network" -q
+      - name: Build and smoke-test approved image
+        run: |
+          docker build -f docker/cloud.slim.Dockerfile -t solarcast-release:${GITHUB_SHA} .
+          docker run --rm --entrypoint python \
+            -v "$PWD/tmp/api_champion/bundle/bundle.joblib:/input/bundle.joblib:ro" \
+            -v "$PWD/data/processed:/input/data:ro" \
+            -e SOLARCAST_BUNDLE_PATH=/input/bundle.joblib \
+            -e SOLARCAST_DATA_DIR=/input/data -e SOLARCAST_MODEL_VERSION=2 \
+            solarcast-release:${GITHUB_SHA} -c \
+            "from src.serving.app import create_app; c=create_app().test_client(); r=c.post('/predict',json={'site_id':'2107','issue_time_utc':'2020-06-15T15:00:00Z'}); assert r.status_code == 200, r.data; assert abs(r.json['predicted_energy_kwh']-189.47717233311386)<0.001; assert r.json['model_version']=='2'"
+      - name: Configure AWS using scoped OIDC role
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.SOLARCAST_AWS_ROLE_ARN }}
+          aws-region: eu-north-1
+          allowed-account-ids: '942144036583'
+      - name: Push image to existing ECR repository
+        id: image
+        run: |
+          aws ecr get-login-password | docker login --username AWS --password-stdin 942144036583.dkr.ecr.eu-north-1.amazonaws.com
+          docker tag solarcast-release:${GITHUB_SHA} "$SOLARCAST_ECR:$GITHUB_SHA"
+          docker push "$SOLARCAST_ECR:$GITHUB_SHA"
+          digest=$(aws ecr describe-images --repository-name solarcast-replay --image-ids imageTag="$GITHUB_SHA" --query 'imageDetails[0].imageDigest' --output text)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "uri=$SOLARCAST_ECR@$digest" >> "$GITHUB_OUTPUT"
+          docker logout 942144036583.dkr.ecr.eu-north-1.amazonaws.com
+      - name: Save previous task definition and register release
+        id: task
+        env:
+          IMAGE_URI: ${{ steps.image.outputs.uri }}
+        run: |
+          aws ecs describe-services --cluster "$SOLARCAST_CLUSTER" --services "$SOLARCAST_SERVICE" > service.json
+          test "$(jq -r '.services[0].desiredCount' service.json)" = 1
+          test "$(jq -r '.services[0].runningCount' service.json)" = 1
+          test "$(jq '.services[0].deployments | length' service.json)" = 1
+          test "$(jq -r '.services[0].deployments[0].rolloutState' service.json)" = COMPLETED
+          old=$(jq -r '.services[0].taskDefinition' service.json)
+          test -n "$old" && test "$old" != null
+          echo "previous=$old" >> "$GITHUB_OUTPUT"
+          aws ecs describe-task-definition --task-definition "$old" --query taskDefinition > task.json
+          jq --arg image "$IMAGE_URI" 'del(.taskDefinitionArn,.revision,.status,.requiresAttributes,.compatibilities,.registeredAt,.registeredBy,.deregisteredAt) | .containerDefinitions |= map(if .name == "api" then .image = $image else . end)' task.json > task-release.json
+          test "$(jq '[.containerDefinitions[] | select(.name=="api")] | length' task-release.json)" = 1
+          new=$(aws ecs register-task-definition --cli-input-json file://task-release.json --query 'taskDefinition.taskDefinitionArn' --output text)
+          echo "current=$new" >> "$GITHUB_OUTPUT"
+      - name: Deploy one instance and verify service stability
+        id: deployment
+        env:
+          NEW_TASK: ${{ steps.task.outputs.current }}
+        run: |
+          aws ecs update-service --cluster "$SOLARCAST_CLUSTER" --service "$SOLARCAST_SERVICE" --task-definition "$NEW_TASK" --deployment-configuration maximumPercent=100,minimumHealthyPercent=0 --availability-zone-rebalancing DISABLED > /dev/null
+          aws ecs wait services-stable --cluster "$SOLARCAST_CLUSTER" --services "$SOLARCAST_SERVICE"
+          actual=$(aws ecs describe-services --cluster "$SOLARCAST_CLUSTER" --services "$SOLARCAST_SERVICE" --query 'services[0].taskDefinition' --output text)
+          test "$actual" = "$NEW_TASK"
+      - name: Restore prior task definition if deployment fails
+        if: ${{ failure() && steps.deployment.outcome == 'failure' && steps.task.outputs.previous != '' }}
+        env:
+          PREVIOUS_TASK: ${{ steps.task.outputs.previous }}
+        run: |
+          aws ecs update-service --cluster "$SOLARCAST_CLUSTER" --service "$SOLARCAST_SERVICE" --task-definition "$PREVIOUS_TASK" --deployment-configuration maximumPercent=100,minimumHealthyPercent=0 --availability-zone-rebalancing DISABLED > /dev/null
+          aws ecs wait services-stable --cluster "$SOLARCAST_CLUSTER" --services "$SOLARCAST_SERVICE"
+          actual=$(aws ecs describe-services --cluster "$SOLARCAST_CLUSTER" --services "$SOLARCAST_SERVICE" --query 'services[0].taskDefinition' --output text)
+          test "$actual" = "$PREVIOUS_TASK"
