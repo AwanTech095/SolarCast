@@ -1,4 +1,4 @@
-"""Airflow 3 DAG for manually submitting and tracking a Kubeflow candidate run."""
+"""Airflow 3 DAG for scheduled or externally triggered Kubeflow candidate runs."""
 
 import os
 import subprocess
@@ -12,7 +12,7 @@ from airflow.sdk import dag, get_current_context, task
 @dag(
     dag_id="solarcast_candidate",
     start_date=datetime(2026, 1, 1, tzinfo=UTC),
-    schedule=None,
+    schedule="0 2 * * 1",
     catchup=False,
     max_active_runs=1,
 )
