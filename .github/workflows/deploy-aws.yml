@@ -2,6 +2,9 @@ name: Approved AWS replay release
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - m1/flask-api
 
 permissions:
   contents: read
