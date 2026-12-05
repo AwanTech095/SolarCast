@@ -1,68 +1,66 @@
-"""Populate a Grafana text panel with a reproducible historical validation sample."""
+"""Generate an explicitly historical validation plot from recorded fold results."""
 
 from __future__ import annotations
 
 import argparse
-import json
 from pathlib import Path
 
+import matplotlib
+import numpy as np
 import pandas as pd
 
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
 
-def build_panel(records: pd.DataFrame, date: str) -> dict:
-    """Return a labeled table of valid daylight validation-fold records for a UTC date."""
+
+def validation_sample(records: pd.DataFrame, date: str) -> pd.DataFrame:
+    """Return exact UTC daylight rows, leaving gaps for missing or invalid hours."""
     data = records.copy()
     data["timestamp"] = pd.to_datetime(data["timestamp"], utc=True, errors="raise")
-    data = data[(data["quality_flag"] == "VALID") & data["is_daylight"].eq(True)]  # noqa: E712
-    sample = data[data["timestamp"].dt.strftime("%Y-%m-%d").eq(date)].sort_values("timestamp")
-    if sample.empty or sample["timestamp"].duplicated().any():
-        raise ValueError("Date has no valid daylight records or contains duplicate hours")
-    if sample[["forecast", "actual"]].isna().any().any():
-        raise ValueError("Historical forecast or actual values are missing")
-    lines = [
-        "Historical validation folds for site 2107; UTC hours. These are not live forecasts "
-        "or predictions from the currently deployed model. Weather availability uses an "
-        "unverified two-hour assumption. Values are kWh.",
-        "",
-        "| Hour (UTC) | Forecast | Actual | Actual − forecast |",
-        "|:--|--:|--:|--:|",
-    ]
-    for row in sample.itertuples():
-        lines.append(
-            f"| {row.timestamp:%Y-%m-%d %H:%M} | {row.forecast:.2f} | "
-            f"{row.actual:.2f} | {row.actual - row.forecast:.2f} |"
-        )
-    mae = (sample["actual"] - sample["forecast"]).abs().mean()
-    lines.extend(["", f"Sample daylight MAE: **{mae:.2f} kWh** ({len(sample)} hours)."])
-    return {
-        "id": 6,
-        "title": f"Historical validation: forecast vs actual · {date} UTC",
-        "description": "Development-fold evaluation; not live or deployed-model performance.",
-        "type": "text",
-        "gridPos": {"h": 18, "w": 24, "x": 0, "y": 24},
-        "options": {"mode": "markdown", "content": "\n".join(lines)},
-    }
+    start = pd.Timestamp(date, tz="UTC")
+    if start != start.normalize():
+        raise ValueError("Date must identify a UTC day")
+    data = data[data["timestamp"].between(start, start + pd.Timedelta(hours=23))]
+    if data.empty or data["timestamp"].duplicated().any():
+        raise ValueError("Date has no records or contains duplicate hours")
+    valid = data["quality_flag"].eq("VALID") & data["is_daylight"].eq(True)  # noqa: E712
+    data = data.loc[valid, ["timestamp", "forecast", "actual"]].set_index("timestamp")
+    if data.empty or not np.isfinite(data[["forecast", "actual"]].to_numpy()).all():
+        raise ValueError("No valid daylight values or non-finite forecast/actual")
+    return data.reindex(pd.date_range(start, periods=24, freq="h"))
+
+
+def write_graph(sample: pd.DataFrame, date: str, output: Path) -> None:
+    """Write the source values as a static, clearly labeled historical graph."""
+    valid = sample.dropna(subset=["forecast", "actual"])
+    mae = (valid["forecast"] - valid["actual"]).abs().mean()
+    fig, ax = plt.subplots(figsize=(11, 4.4), layout="constrained")
+    ax.plot(sample.index.hour, sample["forecast"], marker="o", label="Validation forecast")
+    ax.plot(sample.index.hour, sample["actual"], marker="o", label="Recorded actual")
+    ax.set_title(f"Site 2107 · {date} UTC · {len(valid)} daylight hours · MAE {mae:.2f} kWh")
+    ax.set_xlabel("Hour starting (UTC)")
+    ax.set_ylabel("Energy during the hour (kWh)")
+    ax.set_xticks(range(0, 24, 2))
+    ax.grid(alpha=0.25)
+    ax.legend()
+    output.parent.mkdir(parents=True, exist_ok=True)
+    temp = output.with_name(output.name + ".tmp")
+    fig.savefig(temp, format="png", dpi=140)
+    plt.close(fig)
+    temp.replace(output)
 
 
 def main() -> None:
-    """Update the checked-in dashboard using the supplied local validation artifact."""
+    """Generate the graph consumed by the local Grafana dashboard."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--source", type=Path, default=Path("data/processed/validation_residuals.parquet")
     )
-    parser.add_argument(
-        "--dashboard", type=Path, default=Path("monitoring/grafana/dashboards/solarcast.json")
-    )
-    parser.add_argument("--date", default="2021-06-15", help="Historical UTC date, YYYY-MM-DD")
+    parser.add_argument("--date", default="2021-06-15")
+    parser.add_argument("--output", type=Path, default=Path("tmp/historical-quality/validation.png"))
     args = parser.parse_args()
-    panel = build_panel(pd.read_parquet(args.source), args.date)
-    dashboard = json.loads(args.dashboard.read_text(encoding="utf-8"))
-    dashboard["panels"] = [item for item in dashboard["panels"] if item["id"] != panel["id"]]
-    dashboard["panels"].append(panel)
-    args.dashboard.write_text(
-        json.dumps(dashboard, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-    )
-    print(f"Updated historical validation panel for {args.date} UTC")
+    write_graph(validation_sample(pd.read_parquet(args.source), args.date), args.date, args.output)
+    print(f"Wrote historical validation graph: {args.output}")
 
 
 if __name__ == "__main__":
