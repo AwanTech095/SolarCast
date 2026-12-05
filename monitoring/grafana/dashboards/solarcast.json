@@ -1,9 +1,15 @@
 {
   "title": "SolarCast | Service overview",
   "description": "Operational monitoring for the historical replay API. This dashboard does not show forecast accuracy or actual generation.",
-  "tags": ["SolarCast", "monitoring"],
+  "tags": [
+    "SolarCast",
+    "monitoring"
+  ],
   "refresh": "30s",
-  "time": {"from": "now-1h", "to": "now"},
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
   "uid": "solarcast-api",
   "schemaVersion": 39,
   "version": 1,
@@ -13,8 +19,49 @@
       "title": "API status",
       "description": "Whether Prometheus can reach the SolarCast API. 1 means reachable; 0 means unreachable.",
       "type": "stat",
-      "fieldConfig": {"defaults": {"min": 0, "max": 1, "thresholds": {"mode": "absolute", "steps": [{"color": "red", "value": null}, {"color": "green", "value": 1}]}, "mappings": [{"type": "value", "options": {"0": {"text": "DOWN"}, "1": {"text": "UP"}}}]}, "overrides": []},
-      "options": {"colorMode": "value", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}},
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "max": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "DOWN"
+                },
+                "1": {
+                  "text": "UP"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
       "gridPos": {
         "h": 8,
         "w": 12,
@@ -63,29 +110,98 @@
       "title": "Prediction requests",
       "description": "Cumulative prediction requests by HTTP status for the current API process. Counters reset when it restarts.",
       "type": "timeseries",
-      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8},
-      "datasource": {"type": "prometheus", "uid": "prometheus"},
-      "targets": [{"expr": "sum by (status) (solarcast_http_requests_total{endpoint=\"predict\"})", "legendFormat": "HTTP {{status}}", "refId": "A"}]
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "expr": "sum by (status) (solarcast_http_requests_total{endpoint=\"predict\"})",
+          "legendFormat": "HTTP {{status}}",
+          "refId": "A"
+        }
+      ]
     },
     {
       "id": 5,
       "title": "API errors per minute",
       "description": "Requests returning HTTP 4xx or 5xx per minute over five minutes. An intentionally invalid request is a demonstration, not an outage. Needs at least two scrapes.",
       "type": "timeseries",
-      "gridPos": {"h": 8, "w": 24, "x": 0, "y": 16},
-      "datasource": {"type": "prometheus", "uid": "prometheus"},
-      "fieldConfig": {"defaults": {"min": 0, "unit": "short"}, "overrides": []},
-      "targets": [{"expr": "sum by (status) (rate(solarcast_http_requests_total{status=~\"4..|5..\"}[5m])) * 60", "legendFormat": "HTTP {{status}}", "refId": "A"}]
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 16
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "sum by (status) (rate(solarcast_http_requests_total{status=~\"4..|5..\"}[5m])) * 60",
+          "legendFormat": "HTTP {{status}}",
+          "refId": "A"
+        }
+      ]
     },
     {
       "id": 4,
       "title": "Mean prediction latency (seconds)",
       "description": "Average response time over the previous five minutes; may be empty when there are no prediction requests.",
       "type": "timeseries",
-      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8},
-      "datasource": {"type": "prometheus", "uid": "prometheus"},
-      "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []},
-      "targets": [{"expr": "rate(solarcast_http_request_duration_seconds_sum{endpoint=\"predict\"}[5m]) / rate(solarcast_http_request_duration_seconds_count{endpoint=\"predict\"}[5m])", "legendFormat": "Mean prediction time", "refId": "A"}]
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "rate(solarcast_http_request_duration_seconds_sum{endpoint=\"predict\"}[5m]) / rate(solarcast_http_request_duration_seconds_count{endpoint=\"predict\"}[5m])",
+          "legendFormat": "Mean prediction time",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Historical validation: forecast vs actual · 2021-06-15 UTC",
+      "description": "Development-fold evaluation; not live or deployed-model performance.",
+      "type": "text",
+      "gridPos": {
+        "h": 18,
+        "w": 24,
+        "x": 0,
+        "y": 24
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "Historical validation folds for site 2107; UTC hours. These are not live forecasts or predictions from the currently deployed model. Weather availability uses an unverified two-hour assumption. Values are kWh.\n\n| Hour (UTC) | Forecast | Actual | Actual − forecast |\n|:--|--:|--:|--:|\n| 2021-06-15 00:00 | 259.96 | 236.32 | -23.64 |\n| 2021-06-15 01:00 | 77.86 | 58.88 | -18.98 |\n| 2021-06-15 02:00 | 6.35 | 0.00 | -6.35 |\n| 2021-06-15 03:00 | 0.56 | 0.00 | -0.56 |\n| 2021-06-15 13:00 | 9.18 | 0.00 | -9.18 |\n| 2021-06-15 14:00 | 39.74 | 33.28 | -6.46 |\n| 2021-06-15 15:00 | 222.92 | 210.72 | -12.20 |\n| 2021-06-15 16:00 | 384.48 | 381.92 | -2.56 |\n| 2021-06-15 17:00 | 507.65 | 516.16 | 8.51 |\n| 2021-06-15 18:00 | 585.74 | 596.96 | 11.22 |\n| 2021-06-15 19:00 | 625.67 | 613.28 | -12.39 |\n| 2021-06-15 20:00 | 604.70 | 613.60 | 8.90 |\n| 2021-06-15 21:00 | 571.61 | 588.32 | 16.71 |\n| 2021-06-15 22:00 | 510.56 | 509.44 | -1.12 |\n| 2021-06-15 23:00 | 386.38 | 391.84 | 5.46 |\n\nSample daylight MAE: **9.62 kWh** (15 hours)."
+      }
     }
   ]
 }
