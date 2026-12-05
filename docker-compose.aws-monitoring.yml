@@ -1,8 +1,6 @@
 services:
   historical-quality:
     image: python:3.11-trixie
-    ports:
-      - "127.0.0.1:19091:8000"
     working_dir: /data
     command: ["python", "-m", "http.server", "8000", "--bind", "0.0.0.0"]
     volumes:

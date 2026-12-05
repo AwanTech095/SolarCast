@@ -64,17 +64,36 @@ def write_graph(sample: pd.DataFrame, date: str, output: Path) -> None:
     temp.replace(output)
 
 
+def validation_metrics(sample: pd.DataFrame) -> str:
+    """Expose historical hour labels as gauges, not as current production values."""
+    lines = [
+        "# HELP solarcast_validation_energy_kwh Historical development-fold validation energy.",
+        "# TYPE solarcast_validation_energy_kwh gauge",
+    ]
+    for timestamp, row in sample.dropna(subset=["forecast", "actual"]).iterrows():
+        for kind in ("forecast", "actual"):
+            lines.append(
+                f'solarcast_validation_energy_kwh{{site_id="2107",'
+                f'hour_utc="{timestamp:%Y-%m-%d %H:%M}",kind="{kind}"}} {row[kind]:.12g}'
+            )
+    return "\n".join(lines) + "\n"
+
+
 def main() -> None:
-    """Generate the graph consumed by the local Grafana dashboard."""
+    """Generate historical metrics for the local Grafana dashboard."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--source", type=Path, default=Path("data/processed/validation_residuals.parquet")
     )
     parser.add_argument("--date", default="2021-06-15")
-    parser.add_argument("--output", type=Path, default=Path("tmp/historical-quality/validation.png"))
+    parser.add_argument("--output", type=Path, default=Path("tmp/historical-quality/validation"))
     args = parser.parse_args()
-    write_graph(validation_sample(pd.read_parquet(args.source), args.date), args.date, args.output)
-    print(f"Wrote historical validation graph: {args.output}")
+    sample = validation_sample(pd.read_parquet(args.source), args.date)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    temp = args.output.with_name(args.output.name + ".tmp")
+    temp.write_bytes(validation_metrics(sample).encode("utf-8"))
+    temp.replace(args.output)
+    print(f"Wrote historical validation metrics: {args.output}")
 
 
 if __name__ == "__main__":

@@ -6,6 +6,14 @@ scrape_configs:
   - job_name: solarcast_historical_quality
     static_configs:
       - targets: [historical-quality:8000]
+  - job_name: solarcast_historical_validation
+    metrics_path: /validation
+    static_configs:
+      - targets: [historical-quality:8000]
+  - job_name: solarcast_historical_drift
+    metrics_path: /drift
+    static_configs:
+      - targets: [historical-quality:8000]
   - job_name: solarcast
     metrics_path: /metrics
     file_sd_configs:

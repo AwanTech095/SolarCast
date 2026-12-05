@@ -83,6 +83,24 @@ def write_graph(clean: dict, altered: dict, output: Path) -> None:
     temp.replace(output)
 
 
+def drift_metrics(clean: dict, altered: dict) -> str:
+    """Expose scores from one historical check as labeled, non-live gauges."""
+    lines = [
+        "# HELP solarcast_historical_drift_psi PSI from one controlled historical check.",
+        "# TYPE solarcast_historical_drift_psi gauge",
+    ]
+    for scenario, result in (("historical", clean), ("controlled_shift", altered)):
+        for feature in FEATURES:
+            score = result["psi_scores"][feature]
+            if not np.isfinite(score) or score < 0:
+                raise ValueError("Drift PSI must be finite and nonnegative")
+            lines.append(
+                f'solarcast_historical_drift_psi{{site_id="2107",'
+                f'check_utc="2021-07-01",scenario="{scenario}",feature="{feature}"}} {score}'
+            )
+    return "\n".join(lines) + "\n"
+
+
 def main() -> None:
     """Calculate and plot the existing monitor's scores from local parquet files."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -90,12 +108,15 @@ def main() -> None:
         "--features", type=Path, default=Path("data/processed/feast/features_set_b.parquet")
     )
     parser.add_argument("--hourly", type=Path, default=Path("data/processed/hourly.parquet"))
-    parser.add_argument("--output", type=Path, default=Path("tmp/historical-quality/drift.png"))
+    parser.add_argument("--output", type=Path, default=Path("tmp/historical-quality/drift"))
     args = parser.parse_args()
     clean, altered = compare_drift(pd.read_parquet(args.features), pd.read_parquet(args.hourly))
-    write_graph(clean, altered, args.output)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    temp = args.output.with_name(args.output.name + ".tmp")
+    temp.write_bytes(drift_metrics(clean, altered).encode("utf-8"))
+    temp.replace(args.output)
     print(f"Clean: {clean['psi_scores']}; controlled shift: {altered['psi_scores']}")
-    print(f"One check only; no persistent-drift alert claimed. Graph: {args.output}")
+    print(f"One check only; no persistent-drift alert claimed. Metrics: {args.output}")
 
 
 if __name__ == "__main__":
