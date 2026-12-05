@@ -202,6 +202,36 @@
         "mode": "markdown",
         "content": "Historical validation folds for site 2107; UTC hours. These are not live forecasts or predictions from the currently deployed model. Weather availability uses an unverified two-hour assumption. Values are kWh.\n\n| Hour (UTC) | Forecast | Actual | Actual − forecast |\n|:--|--:|--:|--:|\n| 2021-06-15 00:00 | 259.96 | 236.32 | -23.64 |\n| 2021-06-15 01:00 | 77.86 | 58.88 | -18.98 |\n| 2021-06-15 02:00 | 6.35 | 0.00 | -6.35 |\n| 2021-06-15 03:00 | 0.56 | 0.00 | -0.56 |\n| 2021-06-15 13:00 | 9.18 | 0.00 | -9.18 |\n| 2021-06-15 14:00 | 39.74 | 33.28 | -6.46 |\n| 2021-06-15 15:00 | 222.92 | 210.72 | -12.20 |\n| 2021-06-15 16:00 | 384.48 | 381.92 | -2.56 |\n| 2021-06-15 17:00 | 507.65 | 516.16 | 8.51 |\n| 2021-06-15 18:00 | 585.74 | 596.96 | 11.22 |\n| 2021-06-15 19:00 | 625.67 | 613.28 | -12.39 |\n| 2021-06-15 20:00 | 604.70 | 613.60 | 8.90 |\n| 2021-06-15 21:00 | 571.61 | 588.32 | 16.71 |\n| 2021-06-15 22:00 | 510.56 | 509.44 | -1.12 |\n| 2021-06-15 23:00 | 386.38 | 391.84 | 5.46 |\n\nSample daylight MAE: **9.62 kWh** (15 hours)."
       }
+    },
+    {
+      "id": 7,
+      "title": "Historical hourly data quality",
+      "type": "text",
+      "gridPos": {
+        "h": 12,
+        "w": 24,
+        "x": 0,
+        "y": 42
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "**Historical snapshot, not live data.** Counts are recorded quality flags, not a new full data-quality audit. Missing production is not zero.\n\nSite: **2107** · Hours: **60,096** · UTC: 2017-01-01 08:00 to 2023-11-10 07:00\n\n| Recorded flag | Hours |\n|:--|--:|\n| INCOMPLETE_INTERVALS | 3 |\n| MISSING_DATA | 80 |\n| SUSPECT_ZERO | 448 |\n| VALID | 59,565 |\n\nMissing energy targets: **83** hours (may overlap flags above).\nSource SHA-256: `f9157a5dd5c4378823880c43da6e586c046d09debab99d99be20cf9041105cb6`"
+      }
+    },
+    {
+      "id": 8,
+      "title": "Deployed model metadata · snapshot",
+      "type": "text",
+      "gridPos": {
+        "h": 12,
+        "w": 24,
+        "x": 0,
+        "y": 54
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "**Snapshot from the deployed API**, not a live-updating panel.\n\nObserved at: 2026-12-05 15:28:16 UTC\n\nModel: **solarcast-f1**, version **2**\n\nSite: **2107** · Mode: **historical_replay**\n\nMLflow run: `46017e50f06d41b386eaddbafa3e8187`\n\nBundle SHA-256: `92be7a3938f0f04ef6a3a1ee62726fcbb89f89837f1d77c7b527354d10aebf03`\n\nRegenerate this snapshot after a deployment; a prediction response also reports the model version."
+      }
     }
   ]
 }
