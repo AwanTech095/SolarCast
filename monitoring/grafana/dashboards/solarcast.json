@@ -14,7 +14,7 @@
       "description": "Whether Prometheus can reach the SolarCast API. 1 means reachable; 0 means unreachable.",
       "type": "stat",
       "fieldConfig": {"defaults": {"min": 0, "max": 1, "thresholds": {"mode": "absolute", "steps": [{"color": "red", "value": null}, {"color": "green", "value": 1}]}, "mappings": [{"type": "value", "options": {"0": {"text": "DOWN"}, "1": {"text": "UP"}}}]}, "overrides": []},
-      "options": {"colorMode": "background", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}},
+      "options": {"colorMode": "value", "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}},
       "gridPos": {
         "h": 8,
         "w": 12,
@@ -66,6 +66,16 @@
       "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8},
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "targets": [{"expr": "sum by (status) (solarcast_http_requests_total{endpoint=\"predict\"})", "legendFormat": "HTTP {{status}}", "refId": "A"}]
+    },
+    {
+      "id": 5,
+      "title": "API errors per minute",
+      "description": "Requests returning HTTP 4xx or 5xx per minute over five minutes. An intentionally invalid request is a demonstration, not an outage. Needs at least two scrapes.",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 24, "x": 0, "y": 16},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {"defaults": {"min": 0, "unit": "short"}, "overrides": []},
+      "targets": [{"expr": "sum by (status) (rate(solarcast_http_requests_total{status=~\"4..|5..\"}[5m])) * 60", "legendFormat": "HTTP {{status}}", "refId": "A"}]
     },
     {
       "id": 4,
