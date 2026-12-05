@@ -89,6 +89,8 @@ jobs:
             -e SOLARCAST_DATA_DIR=/input/data -e SOLARCAST_MODEL_VERSION=2 \
             solarcast-release:${GITHUB_SHA} -c \
             "from src.serving.app import create_app; c=create_app().test_client(); r=c.post('/predict',json={'site_id':'2107','issue_time_utc':'2020-06-15T15:00:00Z'}); assert r.status_code == 200, r.data; assert abs(r.json['predicted_energy_kwh']-189.47717233311386)<0.001; assert r.json['model_version']=='2'"
+      - name: Inspect OIDC identity claims
+        run: python -m scripts.inspect_oidc_claims
       - name: Configure AWS using scoped OIDC role
         uses: aws-actions/configure-aws-credentials@v4
         with:
