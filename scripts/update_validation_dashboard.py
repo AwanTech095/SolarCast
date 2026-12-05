@@ -35,14 +35,28 @@ def write_graph(sample: pd.DataFrame, date: str, output: Path) -> None:
     valid = sample.dropna(subset=["forecast", "actual"])
     mae = (valid["forecast"] - valid["actual"]).abs().mean()
     fig, ax = plt.subplots(figsize=(11, 4.4), layout="constrained")
-    ax.plot(sample.index.hour, sample["forecast"], marker="o", label="Validation forecast")
-    ax.plot(sample.index.hour, sample["actual"], marker="o", label="Recorded actual")
+    fig.patch.set_facecolor("#181b1f")
+    ax.set_facecolor("#181b1f")
+    ax.plot(
+        sample.index.hour, sample["forecast"], color="#73bf69", marker="o",
+        label="Validation forecast",
+    )
+    ax.plot(
+        sample.index.hour, sample["actual"], color="#ffb357", marker="o",
+        label="Recorded actual",
+    )
     ax.set_title(f"Site 2107 · {date} UTC · {len(valid)} daylight hours · MAE {mae:.2f} kWh")
     ax.set_xlabel("Hour starting (UTC)")
     ax.set_ylabel("Energy during the hour (kWh)")
     ax.set_xticks(range(0, 24, 2))
-    ax.grid(alpha=0.25)
-    ax.legend()
+    ax.title.set_color("#e8e8e8")
+    ax.xaxis.label.set_color("#cccccc")
+    ax.yaxis.label.set_color("#cccccc")
+    ax.tick_params(colors="#cccccc")
+    for spine in ax.spines.values():
+        spine.set_color("#6e7781")
+    ax.grid(color="#6e7781", alpha=0.25)
+    ax.legend(facecolor="#22252b", edgecolor="#555b65", labelcolor="#e8e8e8")
     output.parent.mkdir(parents=True, exist_ok=True)
     temp = output.with_name(output.name + ".tmp")
     fig.savefig(temp, format="png", dpi=140)
