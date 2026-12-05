@@ -152,7 +152,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (status) (rate(solarcast_http_requests_total{status=~\"4..|5..\"}[5m])) * 60",
+          "expr": "sum by (status) (rate(solarcast_http_requests_total{status=~\"4..|5..\"}[5m])) * 60 or on() (0 * max(up{job=\"solarcast\"} == 1))",
           "legendFormat": "HTTP {{status}}",
           "refId": "A"
         }
@@ -181,7 +181,7 @@
       },
       "targets": [
         {
-          "expr": "rate(solarcast_http_request_duration_seconds_sum{endpoint=\"predict\"}[5m]) / rate(solarcast_http_request_duration_seconds_count{endpoint=\"predict\"}[5m])",
+          "expr": "sum(rate(solarcast_http_request_duration_seconds_sum{endpoint=\"predict\"}[5m])) / sum(rate(solarcast_http_request_duration_seconds_count{endpoint=\"predict\"}[5m]))",
           "legendFormat": "Mean prediction time",
           "refId": "A"
         }
