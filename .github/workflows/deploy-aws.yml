@@ -41,7 +41,7 @@ jobs:
       DVC_NO_ANALYTICS: 'true'
       MLFLOW_TRACKING_URI: https://dagshub.com/AwanTech095/SolarCast.mlflow
       MLFLOW_TRACKING_USERNAME: ${{ vars.DAGSHUB_USERNAME }}
-      MLFLOW_TRACKING_PASSWORD: ${{ secrets.DAGSHUB_MLFLOW_TOKEN }}
+      MLFLOW_TRACKING_PASSWORD: ${{ secrets.DAGSHUB_DVC_TOKEN }}
       SOLARCAST_ROLE_ARN: ${{ vars.SOLARCAST_AWS_ROLE_ARN }}
       SOLARCAST_CLUSTER: solarcast-replay-Cluster-d55afvhMpWmo
       SOLARCAST_SERVICE: solarcast-replay-Service-lZRqC9lXmGTD
