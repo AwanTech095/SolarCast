@@ -205,32 +205,45 @@
     },
     {
       "id": 7,
-      "title": "Historical hourly data quality",
-      "type": "text",
+      "title": "Historical data quality by flag",
+      "description": "Counts from the historical hourly dataset for site 2107, not live quality monitoring. Missing production is not zero.",
+      "type": "bargauge",
       "gridPos": {
-        "h": 12,
+        "h": 10,
         "w": 24,
         "x": 0,
         "y": 42
       },
-      "options": {
-        "mode": "markdown",
-        "content": "**Historical snapshot, not live data.** Counts are recorded quality flags, not a new full data-quality audit. Missing production is not zero.\n\nSite: **2107** · Hours: **60,096** · UTC: 2017-01-01 08:00 to 2023-11-10 07:00\n\n| Recorded flag | Hours |\n|:--|--:|\n| INCOMPLETE_INTERVALS | 3 |\n| MISSING_DATA | 80 |\n| SUSPECT_ZERO | 448 |\n| VALID | 59,565 |\n\nMissing energy targets: **83** hours (may overlap flags above).\nSource SHA-256: `f9157a5dd5c4378823880c43da6e586c046d09debab99d99be20cf9041105cb6`"
-      }
-    },
-    {
-      "id": 8,
-      "title": "Deployed model metadata · snapshot",
-      "type": "text",
-      "gridPos": {
-        "h": 12,
-        "w": 24,
-        "x": 0,
-        "y": 54
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
       },
+      "targets": [
+        {
+          "expr": "solarcast_historical_quality_hours",
+          "instant": true,
+          "range": false,
+          "legendFormat": "{{flag}}",
+          "refId": "A"
+        }
+      ],
       "options": {
-        "mode": "markdown",
-        "content": "**Snapshot from the deployed API**, not a live-updating panel.\n\nObserved at: 2026-12-05 15:28:16 UTC\n\nModel: **solarcast-f1**, version **2**\n\nSite: **2107** · Mode: **historical_replay**\n\nMLflow run: `46017e50f06d41b386eaddbafa3e8187`\n\nBundle SHA-256: `92be7a3938f0f04ef6a3a1ee62726fcbb89f89837f1d77c7b527354d10aebf03`\n\nRegenerate this snapshot after a deployment; a prediction response also reports the model version."
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "unit": "short"
+        },
+        "overrides": []
       }
     }
   ]
