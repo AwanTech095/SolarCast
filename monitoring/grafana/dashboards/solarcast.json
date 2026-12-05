@@ -245,6 +245,22 @@
         },
         "overrides": []
       }
+    },
+    {
+      "id": 9,
+      "title": "Input drift: controlled historical comparison",
+      "description": "One historical development-period comparison, not live drift or a fired alert.",
+      "type": "text",
+      "gridPos": {
+        "h": 18,
+        "w": 24,
+        "x": 0,
+        "y": 52
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "Historical 14-day daylight window ending 2021-07-01 UTC compared with an earlier season-matched reference. Controlled test: temperature +8°C and cloud cover multiplied by 0.6. One check only: an alert requires at least two features above 0.20 on two consecutive checks. Original HRRR availability timing remains unverified.\n\n![Controlled historical drift comparison](http://127.0.0.1:19091/drift.png)"
+      }
     }
   ]
 }
