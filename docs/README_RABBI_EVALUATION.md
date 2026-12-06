@@ -13,7 +13,7 @@ We predict the next hour of AC solar energy for PVDAQ site 2107 in kWh using pas
 | Component | Purpose | Where to find or show it |
 | --- | --- | --- |
 | Git/GitHub | Code, configuration, history and collaboration | https://github.com/AwanTech095/SolarCast ; `git log --oneline --graph --all` |
-| DVC | Version large data/model artifacts without putting them in ordinary Git commits | `.dvc/config`, `data/raw.dvc`, `data/processed.dvc`, `models/solarcast_f1_bundle.joblib.dvc` |
+| DVC | Version large artifacts and execute the historical quality pipeline | `.dvc/config`, `data/*.dvc`, `models/*.dvc`, `dvc.yaml`, `dvc.lock` |
 | DagsHub | Remote data storage and shared MLflow tracking | https://dagshub.com/AwanTech095/SolarCast ; `docs/HANDOFF.md` |
 | Reproducibility | Recover a code revision with its matching DVC metadata, then restore its artifacts | `docs/HANDOFF.md`; prior handoff records 30 uploaded objects and a clean restore |
 
@@ -21,7 +21,7 @@ We predict the next hour of AC solar energy for PVDAQ site 2107 in kWh using pas
 
 **Important:** `.github/workflows/deploy-aws.yml` starts an AWS release on pushes to `m1/flask-api`. Orchestration work is on `m1/candidate-orchestration`; avoid pushing or merging into the deployment branch during evaluation unless a redeployment is intended.
 
-This checkout has no root `dvc.yaml` or `dvc.lock`: data/model versioning uses DVC pointer files, while the candidate ML graph is implemented in Kubeflow. Do not describe it as a demonstrated DVC stage pipeline.
+`dvc.yaml` and `dvc.lock` define a two-stage historical data-quality pipeline: validation/metric generation followed by a quality summary. It was run locally and reports 60,096 recorded hours. The candidate ML training graph remains in Kubeflow; do not describe the DVC quality graph as model training.
 
 ## 3. Airflow and Kubeflow: rubric 4 and 5
 

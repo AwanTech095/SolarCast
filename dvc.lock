@@ -1,0 +1,36 @@
+schema: '2.0'
+stages:
+  validate_hourly_quality:
+    cmd: python -m scripts.generate_quality_metrics --source
+      data/processed/hourly.parquet --output reports/dvc_quality/metrics.prom
+    deps:
+    - path: data/processed/hourly.parquet
+      hash: md5
+      md5: 1d75645d3c15cd9bbed9c1e56d1af02f
+      size: 1816935
+    - path: scripts/generate_quality_metrics.py
+      hash: md5
+      md5: a3eb2adc5df25d3fffce4b4053d94a48
+      size: 2312
+    outs:
+    - path: reports/dvc_quality/metrics.prom
+      hash: md5
+      md5: bfed45dbcbaee4dcae574cf2cef3bc6a
+      size: 433
+  summarize_hourly_quality:
+    cmd: python -m scripts.summarize_quality_metrics --input
+      reports/dvc_quality/metrics.prom --output reports/dvc_quality/summary.json
+    deps:
+    - path: reports/dvc_quality/metrics.prom
+      hash: md5
+      md5: bfed45dbcbaee4dcae574cf2cef3bc6a
+      size: 433
+    - path: scripts/summarize_quality_metrics.py
+      hash: md5
+      md5: a64e5f7fc2f7678c07a20098df94fa97
+      size: 1866
+    outs:
+    - path: reports/dvc_quality/summary.json
+      hash: md5
+      md5: 746ed85f9f77dd3bbb8ffec88a4f3497
+      size: 175

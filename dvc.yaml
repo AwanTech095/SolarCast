@@ -1,0 +1,17 @@
+stages:
+  validate_hourly_quality:
+    cmd: python -m scripts.generate_quality_metrics --source data/processed/hourly.parquet --output reports/dvc_quality/metrics.prom
+    deps:
+      - scripts/generate_quality_metrics.py
+      - data/processed/hourly.parquet
+    outs:
+      - reports/dvc_quality/metrics.prom:
+          cache: false
+  summarize_hourly_quality:
+    cmd: python -m scripts.summarize_quality_metrics --input reports/dvc_quality/metrics.prom --output reports/dvc_quality/summary.json
+    deps:
+      - scripts/summarize_quality_metrics.py
+      - reports/dvc_quality/metrics.prom
+    outs:
+      - reports/dvc_quality/summary.json:
+          cache: false

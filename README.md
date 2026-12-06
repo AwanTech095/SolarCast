@@ -52,13 +52,13 @@ The Feast offline/online materialization and query were demonstrated locally; on
 | `orchestration/` | Airflow DAG, Kubeflow graph, stages and drift-trigger adapter |
 | `src/serving/` | Flask, historical forecast page, feedback, model loading and BentoML path |
 | `configs/` | Data, schema, evaluation, model, monitoring and cloud settings |
-| `.dvc/config`, `data/*.dvc`, `models/*.dvc` | DagsHub DVC remote and tracked artifact pointers |
+| `.dvc/config`, `data/*.dvc`, `models/*.dvc`, `dvc.yaml`, `dvc.lock` | DagsHub remote, artifact pointers and historical data-quality pipeline |
 | `.github/workflows/` | Tests/CI and approved AWS release workflow |
 | `docker/`, `docker-compose*.yml`, `k8s/`, `infra/` | Container, local monitoring, Kubernetes and AWS deployment configuration |
 | `monitoring/` | Prometheus, Grafana dashboard and alert configuration |
 | `tests/`, `docs/` | Automated checks, handoff, model/data cards and evaluation guides |
 
-This checkout uses DVC pointer files; it does **not** contain a root `dvc.yaml` / `dvc.lock` stage pipeline. The Kubeflow graph supplies the demonstrated component workflow. Raw data, model binaries, credentials, virtual environments and MLflow stores are not ordinary Git commits.
+The DVC pipeline validates the existing historical hourly snapshot and produces a quality summary; `dvc.yaml` and `dvc.lock` record those two stages. The separate Kubeflow graph handles candidate training and evaluation. Raw data, model binaries, credentials, virtual environments and MLflow stores are not ordinary Git commits.
 
 ## Getting started on Windows
 
@@ -74,6 +74,17 @@ python -m pytest -m "not network and not artifact" -q
 ```
 
 Artifact-backed workflows require the matching DVC snapshot and approved model bundle from the configured DagsHub remote. Install DVC in its own environment using `requirements-dvc.txt` and authenticate through the team's approved secure channel; do not commit credentials. After selecting the intended Git revision, use the DVC executable in that environment to run `dvc pull`. See [handoff](docs/HANDOFF.md) and [Member 2 handoff](docs/handoff_member2.md) for artifact receipt checks, environment isolation and reproduction details. Feast, Airflow/KFP and BentoML have separate dependency/runtime requirements; do not assume the core environment installs all of them.
+
+The DVC quality pipeline can be reproduced after restoring `data/processed/hourly.parquet`. On this workstation, use the two existing environments:
+
+```powershell
+$env:Path = (Resolve-Path tmp/review_env/Scripts).Path + ';' + $env:Path
+$env:DVC_SITE_CACHE_DIR = (Resolve-Path tmp/dvc_site_cache).Path
+.\tmp\dvc_env\Scripts\dvc.exe repro
+.\tmp\dvc_env\Scripts\dvc.exe status
+```
+
+These `tmp` environments are local conveniences, not shared artifacts: on a fresh machine install the project's Python dependencies and `requirements-dvc.txt` in separate environments, make the project Python available on `PATH`, and set a writable `DVC_SITE_CACHE_DIR`. The graph is visible in DagsHub for a Git revision containing both pipeline files. It summarizes historical quality flags; it does not train or deploy the model.
 
 ## Forecast API and demo
 

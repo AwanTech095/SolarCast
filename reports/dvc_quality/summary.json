@@ -1,0 +1,10 @@
+{
+  "flags": {
+    "INCOMPLETE_INTERVALS": 3,
+    "MISSING_DATA": 80,
+    "SUSPECT_ZERO": 448,
+    "VALID": 59565
+  },
+  "site_id": "2107",
+  "total_hours": 60096
+}

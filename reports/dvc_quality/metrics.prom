@@ -1,0 +1,6 @@
+# HELP solarcast_historical_quality_hours Recorded historical hours by quality flag.
+# TYPE solarcast_historical_quality_hours gauge
+solarcast_historical_quality_hours{site_id="2107",flag="INCOMPLETE_INTERVALS"} 3
+solarcast_historical_quality_hours{site_id="2107",flag="MISSING_DATA"} 80
+solarcast_historical_quality_hours{site_id="2107",flag="SUSPECT_ZERO"} 448
+solarcast_historical_quality_hours{site_id="2107",flag="VALID"} 59565
