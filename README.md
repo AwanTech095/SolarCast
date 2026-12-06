@@ -1,202 +1,134 @@
 # SolarCast: Automated Energy Forecasting
 
-A three-member course project for building a reproducible, automated and monitored solar-energy forecasting system.
+SolarCast is an MLOps course project that forecasts next-hour AC solar energy in **kWh** for one photovoltaic site and supports checking for deviations when measured production becomes available. Its deployed Flask page demonstrates **historical replay** using archived plant data and weather forecasts; it is not connected to a live solar plant.
 
-**Status:** Member 1 built and tested the local historical replay and forecasting pipeline for PVDAQ System 2107. The implementation uses archived HRRR temperature and cloud-cover forecasts with an assumed two-hour availability delay. Cloud deployment remains pending.
+**Team:** Emad Rafique (23L-2604), Rabbi Awan (23L-2554), Ibrahim Moeed (23L-2602).
 
-## Project objective
+**Repository:** https://github.com/AwanTech095/SolarCast
 
-Forecast the next hour of AC solar-energy production in **kWh** at PVDAQ System 2107 using **forecast temperature, derived irradiance, time-of-day features and historical production**. Compare actual production with the forecast stored at issue time and flag substantial deviations.
+**DagsHub:** https://dagshub.com/AwanTech095/SolarCast
 
-The prototype will demonstrate the complete MLOps lifecycle through **chronological historical replay and a cloud-hosted prediction API**. It does not currently have a live connection to the plant. In replay, the target hour must still be in the future relative to the replay clock.
+## What is implemented
 
-The project separates these uses of weather:
+PVDAQ site 2107 meter readings and archived HRRR temperature/cloud forecasts are validated and aligned in UTC, then used for feature engineering, model training and evaluation. DVC tracks data and model artifacts; MLflow records experiments and model versions. A Flask API runs in an AWS ECS/Fargate container, and local Prometheus/Grafana monitor the API and historical replay signals. Local Airflow submits a Kubeflow candidate workflow with a separate, explicit promotion decision.
 
-- **Core next-hour forecast:** Use archived HRRR temperature and cloud-cover forecasts, cloud-adjusted pvlib clear-sky irradiance, production history and calendar features. Weather eligibility follows the replay policy below.
-- **Core deviation alert:** After the measured target-hour production becomes available, compare it with the previously stored energy forecast. Calibrate thresholds on earlier validation data. A deviation may reflect weather-forecast error, model error, bad measurements or plant behavior; it does not establish equipment failure.
-- **Supporting retrospective analysis:** Use NASA POWER observed-weather estimates for historical weather analysis and a separately evaluated weather-adjusted expected-output benchmark. This analysis is delayed and must not be presented as a forecast made before the target hour.
+The last recorded AWS API and model check returned **model version 2** and **189.477 kWh** for site `2107`, issue time `2020-06-15T15:00:00Z`. Last observed address: [http://51.20.43.209:8000/](http://51.20.43.209:8000/). This address may change when the task is replaced and access is restricted to the configured network. Check the current AWS task address and security group if it is unreachable.
 
-**Why the source changed:** NASA POWER's historical weather observations arrive after the measured conditions. We cannot use observations from the target hour to predict that hour in advance. An archived weather forecast is different: it preserves a prediction of those conditions made earlier. Adding a forecast archive addresses the timing mismatch only if its actual release timing and target intervals can be verified.
+**Scope and time validity:** target interval is `[issue_time, issue_time + 1 hour)` UTC. Historical HRRR replay uses a **two-hour assumed availability delay** from forecast initialization; original release timestamps have not been established. NASA POWER provides observed weather for retrospective analysis, not future-known inputs to the core forecast. The forecast irradiance feature is a cloud-adjusted clear-sky proxy. See [data feasibility](docs/data_feasibility.md) and [model card](docs/model_card.md).
 
-### Prediction example and information-availability rule
-
-At **14:00 UTC**, predict the plant's energy for **[14:00, 15:00) UTC**. Use an earlier weather-model run forecasting that interval, with the necessary fields eligible by 14:00 under the replay policy, and only plant readings available by 14:00. Store the predicted kWh and its lineage, then compare with actual kWh after the interval closes and measurements arrive.
+## Architecture and workflow
 
 ```text
-weather_available_at_utc = weather_run_init_utc + 2 hours (replay assumption)
-weather_available_at_utc <= prediction_issue_time_utc
-weather forecast interval matches the target production interval
-production_feature_available_at_utc <= prediction_issue_time_utc
+PVDAQ plant records + archived HRRR forecasts
+  -> validation, UTC alignment, hourly aggregation
+  -> DVC-versioned snapshot -> feature engineering and Feast
+  -> train / evaluate -> MLflow experiment and model registry
+  -> approved Flask container -> ECR -> AWS ECS/Fargate
+  -> forecast page + REST API -> Prometheus / Grafana
+
+Local Airflow -> Kubeflow restore -> train -> verify -> candidate registration
+                                                     -> explicit promotion decision
 ```
 
-For the 14:00 example, the nominal 12:00 UTC run supplies forecast leads +2 and +3, valid at 14:00 and 15:00. The extractor averages the endpoint values for the hour. It can fall back to earlier eligible runs and flags missing weather when none can supply the inputs. The recorded availability time is simulated. Archive coverage establishes retrievability at the time of extraction. Original per-run release times and sensitivity to the assumed delay remain unverified. An operational feed would require recording when the required fields actually arrive and using them only when they arrive by the issue time.
+The Feast offline/online materialization and query were demonstrated locally; online Feast retrieval by the deployed API has not been demonstrated. Candidate retraining can register an eligible model but does not automatically deploy it to AWS. A local Airflow scheduled-type run and a manually supplied controlled drift run were recorded as successful. The scheduled run's logical date and actual start date differ. An always-running monitoring-to-trigger integration has not been demonstrated.
 
-## Data plan
+## Data and model evaluation
 
-| Data | Proposed source | Purpose and status |
-| --- | --- | --- |
-| Measured production | PVDAQ/OEDI System 2107 | Measured AC power at the Arbuckle, California site, aggregated from 15-minute kW readings to hourly kWh. 893 kW is the DC nameplate rating. |
-| Forecast temperature, cloud cover and derived irradiance | HRRR MesoWest Zarr and pvlib | Forecast TMP and TCDC supply temperature and cloud cover. Cloud cover adjusts pvlib clear-sky GHI to produce an irradiance proxy. Direct forecast DSWRF was unavailable on the selected Zarr route. |
-| Observed-weather estimates | NASA POWER | Supporting retrospective weather analysis and expected-output benchmark for the same site/dates. Not a source of future-known observed weather for the core forecast. |
-| Calendar and production history | Derived from validated timestamps and meter readings | Hour/season/solar-position features, lagged production and past-only rolling statistics. |
+- **Plant:** PVDAQ System 2107, Arbuckle, California; 893 kW DC nameplate.
+- **Target:** hourly AC energy in kWh. Quarter-hourly kW readings are integrated over their durations. Missing intervals are not zero production.
+- **Features:** past production, calendar, solar geometry, forecast temperature/cloud cover, derived irradiance and weather availability indicators. Shared transformations are in [`src/features/preprocessing.py`](src/features/preprocessing.py).
+- **Comparison:** persistence baselines, Ridge and histogram gradient boosting; three expanding-window validation folds and a later test period. Daylight MAE is the main metric.
+- **Recorded historical result:** 32.69 kWh daylight MAE for gradient boosting set B vs 43.48 kWh for the clear-sky 15-minute persistence baseline on 4,387 weather-present daylight test hours. These are historical report figures, not a newly rerun score for every deployed bundle.
 
-- **Alignment:** Use the actual plant coordinates, UTC timestamps and explicit interval boundaries. Resolve civil-time daylight-saving transitions and distinguish them from NASA local solar time.
-- **Target:** Convert validated power measurements into hourly kWh using the channel's documented sampling/averaging semantics. Missing readings are not zero production.
-- **Training-serving consistency:** Train and evaluate the core forecasting model with the same forecast-weather inputs and availability policy intended for serving. Do not train on target-hour NASA observations and silently substitute HRRR forecasts at inference.
-- **Versioning:** Track large datasets and generated artifacts with DVC, using a configured remote. Retain source metadata, checksums, extraction configuration and model-run identifiers. Log data, feature-definition and code versions with each MLflow experiment.
+**Evaluation qualification:** the historical clear-sky scale used information from the full available window, including the later test period, and feasibility work inspected that period. Its effect on the historical scores is unknown; do not present that evaluation as a completely untouched holdout. Later candidate code fits the scale on an earlier training prefix. See [model card](docs/model_card.md), [model comparison](docs/model_report.md) and [final test report](docs/final_test_report.md).
 
-### HRRR feasibility and open checks
+## Repository map
 
-Member 1 checked overlapping archive coverage and site extraction and implemented the TMP/TCDC route for replay. The feasibility report records the field inventory, coverage and route decision. Original field delivery times and replay sensitivity to other delays are still open. [HRRR feasibility report](docs/data_feasibility.md)
-
-## Planned models and evaluation
-
-- Baselines: previous-hour and same-hour-previous-day persistence.
-- Initial candidates: Ridge regression and histogram gradient boosting.
-- Chronological validation with an untouched final test period.
-- MAE and RMSE, daylight evaluation, capacity-normalized error and seasonal slices.
-- Core forecast residuals computed from stored predictions and later actuals, with deviation thresholds calibrated on chronological validation data.
-- A separately evaluated retrospective weather-adjusted benchmark using NASA POWER, if the supporting analysis is implemented. Never combine its results with advance-forecast accuracy.
-- Compare production/time-only models with weather-enhanced models on identical eligible timestamps to measure the added value of forecast weather. Do not assume a particular improvement before testing.
-- Automated evaluation gates that prevent an unsuitable candidate from being deployed.
-
-## Planned MLOps stack
-
-| Area | Tools and responsibility |
+| Location | Purpose |
 | --- | --- |
-| Collaboration | GitHub branches, issues and reviewed pull requests |
-| Data reproducibility | DVC and DagsHub integration |
-| Experiments and model lineage | MLflow tracking and model management |
-| Feature store | Feast offline retrieval, materialization and online-query demonstration |
-| Scheduling | Airflow ingestion, validation and Kubeflow submission |
-| ML workflow | Kubeflow Pipelines containerized feature, training and evaluation stages |
-| Quality checks | pytest, linting, dependency/image scanning and GitHub Actions |
-| Required serving path | Flask REST API with a production server |
-| Additional serving path | Versioned BentoML artifact and container demonstration |
-| Packaging and orchestration | Docker, Docker Compose and Kubernetes scaling demonstration |
-| Cloud | AWS S3, ECR, EC2, IAM and CloudWatch |
-| Monitoring | Prometheus, Grafana, drift checks and delayed-label evaluation |
-| Improvement | Airflow retraining, candidate comparison, controlled promotion and rollback |
+| `src/data/` | PVDAQ/HRRR ingestion, validation and aggregation |
+| `src/features/`, `feature_store/` | Shared transformations and Feast definitions/materialization |
+| `src/models/` | Baselines, tuning, training, evaluation, model bundles, drift and deviations |
+| `orchestration/` | Airflow DAG, Kubeflow graph, stages and drift-trigger adapter |
+| `src/serving/` | Flask, historical forecast page, feedback, model loading and BentoML path |
+| `configs/` | Data, schema, evaluation, model, monitoring and cloud settings |
+| `.dvc/config`, `data/*.dvc`, `models/*.dvc` | DagsHub DVC remote and tracked artifact pointers |
+| `.github/workflows/` | Tests/CI and approved AWS release workflow |
+| `docker/`, `docker-compose*.yml`, `k8s/`, `infra/` | Container, local monitoring, Kubernetes and AWS deployment configuration |
+| `monitoring/` | Prometheus, Grafana dashboard and alert configuration |
+| `tests/`, `docs/` | Automated checks, handoff, model/data cards and evaluation guides |
 
-## Team responsibilities
+This checkout uses DVC pointer files; it does **not** contain a root `dvc.yaml` / `dvc.lock` stage pipeline. The Kubeflow graph supplies the demonstrated component workflow. Raw data, model binaries, credentials, virtual environments and MLflow stores are not ordinary Git commits.
 
-Add remaining names and GitHub usernames once confirmed.
+## Getting started on Windows
 
-| Member | Primary responsibilities | Integration partners |
-| --- | --- | --- |
-| Emad / Member 1 - Data and ML Engineering | Data extraction, forecast-data feasibility, validation, feature engineering, Feast, baselines, training, evaluation and MLflow | Member 2 for versioning/pipeline integration; Member 3 for serving consistency |
-| Member 2 - MLOps and Automation | GitHub/DagsHub setup, DVC pipeline, Airflow, Kubeflow, test integration and CI/CD | Members 1 and 3 for component contracts and release automation |
-| Member 3 - Deployment and Reliability | Flask/BentoML, Docker/Compose, Kubernetes, AWS, operational metrics and dashboards | Member 1 for model/feature contracts; Member 2 for deployment/retraining wiring |
+Install Git, Python 3.11 and Docker Desktop. For the local orchestration demo, install `kubectl` and use the documented local Kubernetes/Kind setup. From PowerShell:
 
-Every member contributes tests and documentation, reviews another member's work, and learns the complete workflow for the oral defense.
-
-## Project documents
-
-- [Detailed project and team plan](SolarCast_Project_Plan.md)
-- [PDF project and team plan](output/pdf/SolarCast_Project_and_Team_Plan.pdf)
-
-**Scope precedence:** This README's revised weather-forecast scope supersedes the older forecast-input and primary deviation-check descriptions in the linked plans. Those plans still describe the original NASA-lag approach; their team responsibilities and infrastructure roadmap remain useful, but the forecast-data contract must follow this README pending Member 1's verification. The six-week schedule is provisional until the actual submission deadline is confirmed.
-
-## Planned repository structure
-
-Some Member 1 scaffold directories already exist; remaining directories will be added during implementation. Empty packages and placeholders are not working prediction modules.
-
-```text
-SolarCast/
-  data/                 # Raw and processed datasets managed with DVC
-  src/
-    data/               # Extraction, aggregation and validation
-    features/           # Shared feature transformations
-    models/             # Training, tuning and evaluation
-    serving/            # Flask, BentoML and approved model loading
-    monitoring/         # Drift, delayed labels and model performance
-  feature_store/        # Feast definitions and materialization
-  pipelines/
-    airflow/            # Scheduling, ingestion and KFP submission
-    kubeflow/           # Containerized ML graph and components
-  tests/                # Unit, data, model, API, integration and regression tests
-  configs/              # Versioned non-secret configuration
-  docker/               # Application and ML container definitions
-  k8s/                  # Deployment, service, probes and scaling manifests
-  monitoring/           # Prometheus and Grafana configuration
-  infra/                # AWS configuration and deployment resources
-  docs/                 # Data/model cards, runbooks and architecture
-  evidence/             # Execution records for the course demonstration
-  .github/workflows/    # CI/CD workflows
-  README.md
-```
-
-## Getting started
-
-1. Accept the repository collaborator invitation.
-2. Clone the shared repository using its actual GitHub URL.
-3. Read this README's revised scope and Member 1 verification gate, then use the detailed plan for team/infrastructure coordination and agree on the data/model/API contracts.
-4. Create a task branch, for example `feature/data-ingestion`, `feature/ml-pipeline` or `feature/flask-api`.
-5. Implement a small change with the relevant tests and documentation, then open a pull request into `main`.
-
-Member 1 dependency installation and smoke-test commands are provided below. The
-local Flask historical-replay API and its run instructions are documented in
-[`docs/HANDOFF.md`](docs/HANDOFF.md). Shared DVC and MLflow are configured, and
-the local orchestration demo has been verified. Registry-backed serving, a
-production container and a cloud-hosted endpoint remain to be implemented.
-
-### First handoff for Member 1
-
-See the Member 1 handoff for the implementation, validation evidence and integration work. [Member 1 handoff](docs/HANDOFF.md)
-
-GitHub stores the shared code and configuration. An MLflow tracking service and DVC data remote are separate services that the team still needs to configure; creating this repository does not create them.
-
-### Member 1 setup
-
-Member 1 owns data extraction, validation, features, Feast feature store, modeling, and MLflow tracking.
-
-**Environment setup (PowerShell on Windows):**
 ```powershell
+git clone https://github.com/AwanTech095/SolarCast.git
+Set-Location SolarCast
 py -3.11 -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+python -m pip install -r requirements-ci.txt
+python -m pytest -m "not network and not artifact" -q
 ```
 
-**Configuration & Credentials:**
-- Copy `.env.example` to `.env` and configure tracking credentials:
-  `MLFLOW_TRACKING_URI`, `MLFLOW_TRACKING_USERNAME`, `MLFLOW_TRACKING_PASSWORD`.
-- Non-secret configurations reside in `configs/`.
+Artifact-backed workflows require the matching DVC snapshot and approved model bundle from the configured DagsHub remote. Install DVC in its own environment using `requirements-dvc.txt` and authenticate through the team's approved secure channel; do not commit credentials. After selecting the intended Git revision, use the DVC executable in that environment to run `dvc pull`. See [handoff](docs/HANDOFF.md) and [Member 2 handoff](docs/handoff_member2.md) for artifact receipt checks, environment isolation and reproduction details. Feast, Airflow/KFP and BentoML have separate dependency/runtime requirements; do not assume the core environment installs all of them.
 
-**Verification:**
+## Forecast API and demo
+
+The API provides `GET /health`, `GET /model-info` and `POST /predict`; the root page provides a historical forecast form. Replace the last recorded address below if AWS has issued a new task IP:
+
 ```powershell
-python tests/test_smoke.py
-# or with pytest and ruff:
-pytest tests/
-ruff check .
+$apiAddress = '51.20.43.209:8000'
+Invoke-RestMethod "http://$apiAddress/health"
+Invoke-RestMethod "http://$apiAddress/model-info"
+Invoke-RestMethod -Method Post -Uri "http://$apiAddress/predict" -ContentType 'application/json' -Body '{"site_id":"2107","issue_time_utc":"2020-06-15T15:00:00Z"}'
 ```
 
-## Collaboration rules
+The recorded response included `mode: historical_replay`, `model_version: 2` and approximately `189.477` kWh. Availability and output depend on the retained snapshot and deployed model. See [`docs/aws_monitoring.md`](docs/aws_monitoring.md) for monitoring setup and [`docs/HANDOFF.md`](docs/HANDOFF.md) for local API, BentoML and Kubernetes instructions.
 
-- Use one shared repository with task branches and reviewed pull requests into `main`.
-- Keep commits focused and meaningful. Pull current changes before starting new work.
-- Each owner supplies tests for their component; Member 2 integrates the checks into CI.
-- Record source versions and transformations so other members can reproduce results.
-- Commit DVC metadata and pipeline definitions; send large data/model files to the configured artifact storage.
-- Keep credentials, local environments, generated experiment stores and raw datasets out of Git commits.
-- Include an individual contribution statement and reproducible evidence in the final submission.
+## Orchestration and controlled promotion
 
-## Planned API
+[`orchestration/dags/solarcast_candidate.py`](orchestration/dags/solarcast_candidate.py) checks runtime settings, submits the compiled pipeline and waits for it. [`orchestration/pipeline.py`](orchestration/pipeline.py) defines restore, train, verify, eligible-candidate registration and optional promotion. The weekly local Airflow schedule is Monday 02:00 UTC, with catchup disabled; it works only while the local cluster is running. Airflow does not currently demonstrate a separate scheduled raw-ingestion and validation task ahead of Kubeflow.
 
-| Endpoint | Purpose |
-| --- | --- |
-| `GET /health` | Service/model readiness |
-| `GET /model-info` | Approved model version and relevant metadata |
-| `POST /predict` | Next-hour energy in kWh using available forecast weather, time features and production history; return issue/target timestamps, model version and weather-run lineage |
+The controlled Airflow run `drift__DRIFT-20261206-CONTROLLED` and corresponding Kubeflow candidate run succeeded with `promote_to_champion=false`; the promotion branch was skipped. The alert was supplied as a controlled test. The adapter in `orchestration/trigger_drift.py` is not connected to a continuously verified monitoring producer. A scheduled-type run also succeeded; its logical date is not its actual start time. Check retained local records with:
 
-Request/response examples will be added with the actual API implementation.
+```powershell
+kubectl --kubeconfig tmp/solarcast-kubeconfig -n kubeflow exec deploy/solarcast-airflow -- airflow dags list-runs solarcast_candidate -o json
+```
 
-## References
+Historical workflow objects may be cleaned up. A candidate run can record artifacts and register an eligible candidate in shared MLflow; it does not by itself update the AWS service. Verify original weather availability and model lineage before approving a candidate.
 
-- [NASA POWER hourly API](https://power.larc.nasa.gov/docs/services/api/temporal/hourly/)
-- [PVDAQ/OEDI data documentation](https://github.com/openEDI/documentation/blob/main/pvdaq.md)
-- [NOAA HRRR public archive](https://registry.opendata.aws/noaa-hrrr-pds/)
-- [NOAA HRRR model and archive documentation](https://rapidrefresh.noaa.gov/hrrr/)
-- [Example NOAA HRRR surface-product inventory](https://www.nco.ncep.noaa.gov/pmb/products/hrrr/hrrr.t00z.wrfsfcf02.grib2.shtml)
-- [NOAA HRRR product-delivery notice (historical; verify applicability to selected runs)](https://www.weather.gov/media/notification/tins/tin14-32hrrr_aaa.pdf)
+## CI/CD and deployment
 
-Dataset terms and attribution will be documented when the specific dataset is selected. A project software license has not yet been selected.
+[`ci.yml`](.github/workflows/ci.yml) runs the configured lint, test and snapshot checks on its specified branches and pull requests. [`deploy-aws.yml`](.github/workflows/deploy-aws.yml) checks the approved model, builds an image, publishes to ECR and deploys to ECS using GitHub OIDC/IAM. Successful release run: [47574439832](https://github.com/AwanTech095/SolarCast/actions/runs/47574439832). A [prior quality-gate run](https://github.com/AwanTech095/SolarCast/actions/runs/47571237633) failed during test collection and did not deploy. Rollback logic exists in the release workflow, but a failure-triggered rollback has not been demonstrated.
+
+**Branch safety:** a push to `m1/flask-api` triggers the AWS release workflow and can replace the running task and change its IP. The documentation/orchestration branch is `m1/candidate-orchestration`; publishing to it does not match that deployment trigger. The release workflow deploys an approved frozen version rather than automatically publishing each retrained candidate.
+
+Runtime configuration uses environment variable **names** including `SOLARCAST_BUNDLE_PATH`, `SOLARCAST_DATA_DIR`, `SOLARCAST_KFP_HOST`, `SOLARCAST_KFP_NAMESPACE`, `SOLARCAST_PIPELINE_PACKAGE`, and, in the release workflow, `SOLARCAST_AWS_ROLE_ARN` and `DAGSHUB_USERNAME`. Required secrets/tokens are configured through the environment or GitHub secrets; never place their values in Git. Cloud artifact hashes are defined in `configs/cloud_runtime.yaml` and infrastructure templates are under `infra/`.
+
+## Monitoring and dashboard
+
+With Docker Desktop running, the locally hosted dashboard is [SolarCast Grafana](http://localhost:13000/d/solarcast-api/solarcast-api); [Prometheus targets](http://localhost:19090/targets) should show the AWS API target as UP. For setup and updating a changed ECS IP, follow [`docs/aws_monitoring.md`](docs/aws_monitoring.md). The API count/rate/latency graphs represent actual requests. Validation, quality and controlled-drift panels use labelled historical examples; they do not show a live plant feed.
+
+`monitoring/alerts.yml` includes the API-down alert. The handoff records it firing against an outdated target and resolving after correction. `src/models/drift.py` and `src/models/performance_monitor.py` implement monitoring logic for input drift and delayed labels; AWS feedback persistence and continuous drift-triggered retraining are not established. CloudWatch configuration exists, but current infrastructure metrics/log evidence should be demonstrated separately.
+
+## Evidence, guides and assessment
+
+- [Technical report source](REPORT.md) and [report PDF](output/pdf/SolarCast_Final_Technical_Report.pdf), including architecture diagrams and supplied screenshot evidence.
+- [Rubric assessment](docs/RUBRIC_ASSESSMENT.md) lists demonstrated, partial and unverified criteria without assigning speculative marks.
+- [Emad's evaluation guide](docs/README_EMAD_EVALUATION.md), [Rabbi's guide](docs/README_RABBI_EVALUATION.md), [Ibrahim's guide](docs/README_IBRAHIM_EVALUATION.md).
+- [Project handoff](docs/HANDOFF.md) contains commands, execution records, decisions and caveats. Some older dated entries and the original [submission audit](docs/submission_audit.md) describe earlier states; use newer evidence when they conflict.
+
+For the live defense, show the repository/DVC metadata, DagsHub experiments and registry, the successful and failed Actions logs, Airflow/Kubeflow candidate run, AWS prediction, Grafana and Kubernetes. Explain the difference between controlled demonstrations and automatic/live operation. The local BentoML demo used a mounted Bento store; a standalone Bento-built image and its CI/CD promotion have not been established. A deliberate Kubernetes failed-container replacement and AWS rollback remain unverified.
+
+## Security and cleanup
+
+The demonstration uses restricted inbound access and a GitHub OIDC IAM role. The recorded API uses HTTP without application authentication or TLS; do not treat it as a public production service. An AWS budget alert was configured, but alerts are not spending caps. After evaluation, stop the API compute in AWS CloudShell:
+
+```powershell
+aws ecs update-service --region eu-north-1 --cluster solarcast-replay-Cluster-d55afvhMpWmo --service solarcast-replay-Service-lZRqC9lXmGTD --desired-count 0
+```
+
+Confirm the resource names and intended account first. S3, ECR, CloudWatch logs and other resources can still incur charges after compute stops. To stop only the local dashboard: `docker compose -f docker-compose.aws-monitoring.yml stop`.
